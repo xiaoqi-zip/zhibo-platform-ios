@@ -4,6 +4,7 @@ import Foundation
 struct TTSPCMDecoder {
     struct DecodedAudio {
         let reader: AVAssetReader
+        let output: AVAssetReaderTrackOutput
         let trackStart: CMTime
         let cleanupURL: URL
     }
@@ -26,7 +27,7 @@ struct TTSPCMDecoder {
             guard reader.startReading() else {
                 throw reader.error ?? AssetStreamerError.readerFailed
             }
-            return DecodedAudio(reader: reader, trackStart: track.timeRange.start, cleanupURL: url)
+            return DecodedAudio(reader: reader, output: output, trackStart: track.timeRange.start, cleanupURL: url)
         } catch {
             try? FileManager.default.removeItem(at: url)
             throw error

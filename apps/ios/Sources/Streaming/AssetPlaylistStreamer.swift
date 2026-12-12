@@ -18,6 +18,7 @@ final class AssetPlaylistStreamer: @unchecked Sendable {
 
     private struct ReaderBundle {
         let reader: AVAssetReader
+        let output: AVAssetReaderTrackOutput
         let trackStart: CMTime
     }
 
@@ -189,7 +190,7 @@ final class AssetPlaylistStreamer: @unchecked Sendable {
         generation expectedGeneration: UInt64
     ) {
         var finalOffset = itemOffset
-        while isValid(expectedGeneration), let sample = bundle.reader.copyNextSampleBuffer() {
+        while isValid(expectedGeneration), let sample = bundle.output.copyNextSampleBuffer() {
             guard CMSampleBufferDataIsReady(sample) else { continue }
             let elapsed = CMTimeSubtract(sample.presentationTimeStamp, itemStart)
             let presentation = CMTimeAdd(itemOffset, elapsed)
@@ -225,7 +226,7 @@ final class AssetPlaylistStreamer: @unchecked Sendable {
         hostStart: CMTime,
         generation expectedGeneration: UInt64
     ) {
-        while isValid(expectedGeneration), let sample = bundle.reader.copyNextSampleBuffer() {
+        while isValid(expectedGeneration), let sample = bundle.output.copyNextSampleBuffer() {
             guard CMSampleBufferDataIsReady(sample) else { continue }
             let elapsed = CMTimeSubtract(sample.presentationTimeStamp, itemStart)
             let presentation = CMTimeAdd(itemOffset, elapsed)
@@ -263,7 +264,7 @@ final class AssetPlaylistStreamer: @unchecked Sendable {
                 self?.onTTSStatus?("TTS 已解码为 PCM，正在替换原声并送入 RTMP 推流链路。")
             }
             var finalSeconds = startSeconds
-            while isValid(expectedGeneration), let sample = decoded.reader.copyNextSampleBuffer() {
+            while isValid(expectedGeneration), let sample = decoded.output.copyNextSampleBuffer() {
                 guard currentAudioMode() == .ttsPriority else {
                     onMain { [weak self] in self?.onTTSStatus?("音频模式已切换，TTS 推流已中止。") }
                     return
@@ -308,7 +309,7 @@ final class AssetPlaylistStreamer: @unchecked Sendable {
         guard reader.startReading() else {
             throw reader.error ?? AssetStreamerError.readerFailed
         }
-        return ReaderBundle(reader: reader, trackStart: track.timeRange.start)
+        return ReaderBundle(reader: reader, output: output, trackStart: track.timeRange.start)
     }
 
     private func wait(until target: CMTime, generation expectedGeneration: UInt64) -> Bool {
