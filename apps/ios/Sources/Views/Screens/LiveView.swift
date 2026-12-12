@@ -1,0 +1,233 @@
+import AVFoundation
+import SwiftUI
+import UIKit
+
+struct LiveView: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var live: LiveViewModel
+    @EnvironmentObject private var unattended: UnattendedViewModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                preview
+                statusCard
+                cameraCard
+                appearanceCard
+                recordingCard
+                encodingCard
+                targetCard
+                controlCard
+            }
+            .padding(16)
+        }
+        .screenBackground()
+        .navigationTitle("正常直播")
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            live.updateOrientation(UIDevice.current.orientation)
+        }
+        .onDisappear { live.leaveView() }
+    }
+
+    private var preview: some View {
+        ZStack {
+            HKViewRepresentable(stream: live.publisher.stream, orientation: live.orientation, onTap: { point in
+                live.focus(at: point)
+            })
+                .background(.black)
+            if !live.cameraGranted {
+                VStack(spacing: 8) {
+                    Image(systemName: "camera.fill").font(.largeTitle).foregroundStyle(AppTheme.muted)
+                    Text("相机预览未启用").font(.headline)
+                    Text("启用预览不会自动开始推流").font(.caption).foregroundStyle(AppTheme.muted)
+                }
+                .padding()
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+            }
+            VStack {
+                HStack {
+                    StatusBadge(text: live.state.title, color: live.state == .live ? AppTheme.success : AppTheme.orange)
+                    Spacer()
+                    if live.isRecording {
+                        StatusBadge(text: "本地录制中", color: .red)
+                    }
+                    if live.elapsed > 0 {
+                        StatusBadge(text: live.elapsed.liveClockText, color: .white)
+                    }
+                }
+                Spacer()
+            }
+            .padding(12)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 330)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var statusCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionHeading(title: "推流状态")
+                Spacer()
+                StatusBadge(text: live.state.title, color: live.state == .live ? AppTheme.success : AppTheme.muted)
+            }
+            Text(live.statusMessage).font(.footnote).foregroundStyle(AppTheme.muted)
+            if let error = live.lastError {
+                ErrorBanner(message: error)
+            }
+            if unattendedIsActive {
+                ErrorBanner(message: "无人直播正在运行，正常直播不能同时启动。")
+            }
+        }
+        .businessCard()
+    }
+
+    private var cameraCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionHeading(title: "采集", subtitle: "权限只用于您主动开启的相机和麦克风采集")
+            Button {
+                Task { await live.preparePreview() }
+            } label: {
+                Label(live.isPreparing ? "正在请求权限" : "启用相机与麦克风预览", systemImage: "camera.viewfinder")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(live.isPreparing)
+
+            HStack {
+                Button("切换为\(live.cameraPosition == .back ? "前置" : "后置")摄像头") { live.flipCamera() }
+                    .buttonStyle(.bordered)
+                    .disabled(!live.cameraGranted)
+                Spacer()
+                if !live.cameraGranted || !live.microphoneGranted {
+                    Button("系统设置") {
+                        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                        UIApplication.shared.open(url)
+                    }
+                    .font(.caption)
+                }
+            }
+            Toggle("镜像画面", isOn: $live.mirrored).disabled(!live.cameraGranted)
+            Toggle("静音推流", isOn: $live.muted).disabled(!live.microphoneGranted)
+            Toggle("后置补光灯", isOn: $live.torchEnabled)
+                .disabled(!live.cameraGranted || live.cameraPosition != .back)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("变焦：\(live.zoomFactor, specifier: "%.1f")×").font(.subheadline)
+                Slider(value: $live.zoomFactor, in: 1...8, step: 0.1)
+                    .disabled(!live.cameraGranted)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("曝光补偿：\(live.exposureBias, specifier: "%+.1f") EV").font(.subheadline)
+                Slider(value: $live.exposureBias, in: -2...2, step: 0.1)
+                    .disabled(!live.cameraGranted)
+            }
+            Text(live.cameraMessage).font(.caption).foregroundStyle(AppTheme.muted)
+        }
+        .businessCard()
+    }
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeading(title: "画面调节与水印", subtitle: "效果直接应用于预览、RTMP 推流和本地录制")
+            LabeledContent("亮度", value: String(format: "%.2f", live.brightness))
+            Slider(value: $live.brightness, in: -0.3...0.3, step: 0.01)
+            LabeledContent("对比度", value: String(format: "%.2f", live.contrast))
+            Slider(value: $live.contrast, in: 0.5...1.5, step: 0.01)
+            LabeledContent("饱和度", value: String(format: "%.2f", live.saturation))
+            Slider(value: $live.saturation, in: 0...2, step: 0.01)
+            Toggle("显示“智播平台”水印", isOn: $live.watermarkEnabled)
+            Button("恢复默认画面参数") {
+                live.brightness = 0
+                live.contrast = 1
+                live.saturation = 1
+            }
+            .font(.caption)
+        }
+        .businessCard()
+    }
+
+    private var recordingCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeading(title: "本地录制", subtitle: "可独立于推流使用，文件经授权保存到系统相册")
+            Button {
+                Task { await live.toggleRecording() }
+            } label: {
+                Label(live.isRecording ? "停止并保存录制" : "开始本地录制", systemImage: live.isRecording ? "stop.circle.fill" : "record.circle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(live.isRecording ? .red : AppTheme.orange)
+            .disabled(!live.isRecording && !live.cameraGranted)
+            Text(live.recordingMessage).font(.caption).foregroundStyle(AppTheme.muted)
+        }
+        .businessCard()
+    }
+
+    private var encodingCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeading(title: "H.264 / AAC 编码", subtitle: "分辨率随设备横竖屏调整；变更会应用到采集与编码器")
+            Picker("分辨率", selection: $live.resolution) {
+                ForEach(VideoResolution.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Picker("帧率", selection: $live.framesPerSecond) {
+                Text("24 FPS").tag(24)
+                Text("30 FPS").tag(30)
+                Text("60 FPS").tag(60)
+            }
+            .pickerStyle(.segmented)
+            Stepper("视频码率：\(live.videoBitrateKbps) kbps", value: $live.videoBitrateKbps, in: 500...12_000, step: 500)
+            Text("音频：AAC 128 kbps；关键帧间隔：2 秒")
+                .font(.caption).foregroundStyle(AppTheme.muted)
+            Toggle("网络异常时自动重连（最多 5 次）", isOn: $live.autoReconnect)
+        }
+        .businessCard()
+    }
+
+    private var targetCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeading(title: "RTMP 目标", subtitle: "服务器地址与 Stream Key 分开填写；密钥保存在 Keychain")
+            TextField("RTMP 地址，例如 rtmp://host/live", text: $appState.rtmpServer)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+            SecureField("Stream Key（不会在日志中展示）", text: $appState.streamKey)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if appState.rtmpServer.isEmpty || appState.streamKey.isEmpty {
+                Text("RTMP 未配置完整").font(.caption).foregroundStyle(AppTheme.orange)
+            }
+        }
+        .businessCard()
+    }
+
+    private var controlCard: some View {
+        VStack(spacing: 10) {
+            if live.state.isActive {
+                Button(role: .destructive) { live.stop() } label: {
+                    Label("停止推流", systemImage: "stop.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button {
+                    Task { await appState.startNormalLive() }
+                } label: {
+                    Label("开始正常直播", systemImage: "dot.radiowaves.left.and.right").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(live.isPreparing || unattendedIsActive)
+            }
+            Text("只有收到服务器 publishStart 后才显示推流中；退到后台会停止。")
+                .font(.caption)
+                .foregroundStyle(AppTheme.muted)
+                .multilineTextAlignment(.center)
+        }
+        .businessCard()
+    }
+
+    private var unattendedIsActive: Bool {
+        unattended.isActive
+    }
+}

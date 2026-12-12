@@ -1,0 +1,84 @@
+name: ZhiBoPlatform
+options:
+  bundleIdPrefix: com.qicheng
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  HaishinKit:
+    url: https://github.com/HaishinKit/HaishinKit.swift
+    exactVersion: 1.6.2
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: true
+targets:
+  ZhiBoPlatform:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+      - path: Resources
+        excludes:
+          - Info.plist
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: 智播平台
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: 用于正常直播的相机画面采集与推流。
+        NSMicrophoneUsageDescription: 用于正常直播的麦克风音频采集与推流。
+        NSPhotoLibraryUsageDescription: 用于选择您授权的视频作为无人直播素材。
+        NSPhotoLibraryAddUsageDescription: 用于将您主动停止的本地直播录制保存到系统相册。
+        NSLocalNetworkUsageDescription: 用于连接您指定的局域网后端服务或电脑版，获取评论并提交人工回复。
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_NAME: ZhiBoPlatform
+        PRODUCT_BUNDLE_IDENTIFIER: com.qicheng.zhibo
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+    dependencies:
+      - package: HaishinKit
+        product: HaishinKit
+  ZhiBoPlatformTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Tests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qicheng.zhibo.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/ZhiBoPlatform.app/ZhiBoPlatform"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+    dependencies:
+      - target: ZhiBoPlatform
+schemes:
+  ZhiBoPlatform:
+    build:
+      targets:
+        ZhiBoPlatform: all
+        ZhiBoPlatformTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - ZhiBoPlatformTests

@@ -1,0 +1,95 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          echo "使用 $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          ls -la
+
+      - name: Resolve Swift packages
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project ZhiBoPlatform.xcodeproj \
+            -scheme ZhiBoPlatform \
+            -clonedSourcePackagesDirPath .build/SourcePackages
+
+      # 先尝试 archive；若因签名限制失败，退回普通 build，避免整轮白等。
+      - name: Compile app
+        working-directory: apps/ios
+        run: |
+          set -uo pipefail
+          COMMON=(
+            -project ZhiBoPlatform.xcodeproj
+            -scheme ZhiBoPlatform
+            -configuration Release
+            -destination 'generic/platform=iOS'
+            -clonedSourcePackagesDirPath .build/SourcePackages
+            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY=""
+            PROVISIONING_PROFILE_SPECIFIER=""
+          )
+          if xcodebuild archive "${COMMON[@]}" -archivePath .build/ZhiBoPlatform.xcarchive; then
+            echo "archive 成功"
+            exit 0
+          fi
+          echo "::warning::archive 失败，改用普通 build 重试"
+          xcodebuild build "${COMMON[@]}" -derivedDataPath .build/DerivedData
+
+      - name: Package unsigned IPA
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          ARCHIVE_APP=".build/ZhiBoPlatform.xcarchive/Products/Applications/ZhiBoPlatform.app"
+          BUILD_APP=".build/DerivedData/Build/Products/Release-iphoneos/ZhiBoPlatform.app"
+          if [ -d "$ARCHIVE_APP" ]; then
+            APP_PATH="$ARCHIVE_APP"
+          elif [ -d "$BUILD_APP" ]; then
+            APP_PATH="$BUILD_APP"
+          else
+            echo "未找到编译产物，请查看上方编译日志"
+            find .build -name "*.app" -maxdepth 8 || true
+            exit 1
+          fi
+          echo "使用产物 $APP_PATH"
+          rm -rf .build/Payload
+          mkdir -p .build/Payload
+          cp -R "$APP_PATH" .build/Payload/
+          cd .build
+          zip -qry ZhiBoPlatform-unsigned.ipa Payload
+          ls -lh ZhiBoPlatform-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZhiBoPlatform-unsigned-ipa
+          path: apps/ios/.build/ZhiBoPlatform-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

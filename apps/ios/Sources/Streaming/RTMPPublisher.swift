@@ -1,0 +1,350 @@
+import AVFoundation
+import Foundation
+import HaishinKit
+import Photos
+import UIKit
+import VideoToolbox
+
+enum RTMPState: String {
+    case idle
+    case connecting
+    case live
+    case reconnecting
+    case error
+
+    var title: String {
+        switch self {
+        case .idle: return "未推流"
+        case .connecting: return "正在连接"
+        case .live: return "推流中"
+        case .reconnecting: return "等待重连"
+        case .error: return "推流异常"
+        }
+    }
+
+    var isActive: Bool {
+        self == .connecting || self == .live || self == .reconnecting
+    }
+}
+
+enum VideoResolution: String, Codable, CaseIterable, Identifiable {
+    case hd720
+    case hd1080
+
+    var id: String { rawValue }
+    var title: String { self == .hd720 ? "720p" : "1080p" }
+    var defaultBitrateKbps: Int { self == .hd720 ? 2_500 : 4_500 }
+
+    func size(isLandscape: Bool) -> CGSize {
+        let longSide: CGFloat = self == .hd720 ? 1_280 : 1_920
+        let shortSide: CGFloat = self == .hd720 ? 720 : 1_080
+        return isLandscape
+            ? CGSize(width: longSide, height: shortSide)
+            : CGSize(width: shortSide, height: longSide)
+    }
+
+    var sessionPreset: AVCaptureSession.Preset {
+        self == .hd720 ? .hd1280x720 : .hd1920x1080
+    }
+}
+
+struct StreamEncodingConfiguration: Equatable {
+    var resolution: VideoResolution = .hd720
+    var framesPerSecond: Int = 30
+    var videoBitrateKbps: Int = 2_500
+    var audioBitrateKbps: Int = 128
+}
+
+final class RTMPPublisher: NSObject {
+    private let connection: RTMPConnection
+    let stream: RTMPStream
+
+    var onStateChange: ((RTMPState, String) -> Void)?
+    var onFatalError: ((String) -> Void)?
+    var onRecordingChange: ((Bool, String) -> Void)?
+
+    private let videoEffect = LiveVideoEffect()
+    private let cameraQueue = DispatchQueue(label: "com.qicheng.zhibo.camera")
+    private var currentCamera: AVCaptureDevice?
+    private var isRecording = false
+
+    private var target: RTMPTarget?
+    private var encoding = StreamEncodingConfiguration()
+    private var shouldReconnect = true
+    private var isManuallyStopped = true
+    private var retryAttempt = 0
+    private let maximumRetryAttempt = 5
+    private var reconnectWorkItem: DispatchWorkItem?
+    private var isLandscape = false
+
+    override init() {
+        let connection = RTMPConnection()
+        self.connection = connection
+        self.stream = RTMPStream(connection: connection)
+        super.init()
+        connection.timeout = 10
+        connection.addEventListener(.rtmpStatus, selector: #selector(rtmpStatusHandler(_:)), observer: self)
+        connection.addEventListener(.ioError, selector: #selector(rtmpErrorHandler(_:)), observer: self)
+        stream.mixer.recorder.delegate = self
+        stream.registerVideoEffect(videoEffect)
+        applyEncoding(encoding)
+    }
+
+    deinit {
+        reconnectWorkItem?.cancel()
+        connection.removeEventListener(.rtmpStatus, selector: #selector(rtmpStatusHandler(_:)), observer: self)
+        connection.removeEventListener(.ioError, selector: #selector(rtmpErrorHandler(_:)), observer: self)
+        if isRecording { stream.stopRecording() }
+        connection.close()
+    }
+
+    func start(target: RTMPTarget, encoding: StreamEncodingConfiguration, autoReconnect: Bool) {
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
+        self.target = target
+        self.shouldReconnect = autoReconnect
+        self.retryAttempt = 0
+        self.isManuallyStopped = false
+        applyEncoding(encoding)
+        emit(.connecting, "正在连接 RTMP 服务器；尚未收到发布确认。")
+        connection.connect(target.server)
+    }
+
+    func stop() {
+        isManuallyStopped = true
+        shouldReconnect = false
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
+        connection.close()
+        updateIdleTimer(disabled: false)
+        emit(.idle, "已停止推流。")
+    }
+
+    func applyEncoding(_ encoding: StreamEncodingConfiguration) {
+        self.encoding = encoding
+        stream.sessionPreset = encoding.resolution.sessionPreset
+        stream.frameRate = Float64(encoding.framesPerSecond)
+        stream.audioSettings = AudioCodecSettings(bitRate: encoding.audioBitrateKbps * 1_000)
+        stream.videoSettings = VideoCodecSettings(
+            videoSize: encoding.resolution.size(isLandscape: isLandscape),
+            profileLevel: kVTProfileLevel_H264_High_AutoLevel as String,
+            bitRate: UInt32(encoding.videoBitrateKbps * 1_000),
+            maxKeyFrameIntervalDuration: 2,
+            scalingMode: .trim,
+            bitRateMode: .average,
+            allowFrameReordering: false,
+            isHardwareEncoderEnabled: true
+        )
+    }
+
+    func updateOrientation(_ orientation: AVCaptureVideoOrientation) {
+        stream.videoOrientation = orientation
+        isLandscape = orientation == .landscapeLeft || orientation == .landscapeRight
+        applyEncoding(encoding)
+    }
+
+    func attachCamera(position: AVCaptureDevice.Position, mirrored: Bool) {
+        stream.videoCapture(for: 0)?.isVideoMirrored = mirrored
+        let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
+        currentCamera = device
+        stream.attachCamera(device) { [weak self] error in
+            self?.onFatalError?("相机接入失败：\(error.localizedDescription)")
+        }
+    }
+
+    func attachMicrophone() {
+        stream.attachAudio(AVCaptureDevice.default(for: .audio)) { [weak self] error in
+            self?.onFatalError?("麦克风接入失败：\(error.localizedDescription)")
+        }
+    }
+
+    func detachCaptureDevices() {
+        if isRecording { stopRecording() }
+        stream.torch = false
+        stream.attachCamera(nil)
+        stream.attachAudio(nil)
+        currentCamera = nil
+    }
+
+    func setMuted(_ muted: Bool) {
+        stream.hasAudio = !muted
+    }
+
+    func setMirrored(_ mirrored: Bool) {
+        stream.videoCapture(for: 0)?.isVideoMirrored = mirrored
+    }
+
+    func updateVideoAppearance(_ appearance: VideoAppearanceConfiguration) {
+        videoEffect.update(appearance)
+    }
+
+    func setTorch(_ enabled: Bool) {
+        configureCamera { device in
+            guard device.hasTorch, device.isTorchAvailable else { return }
+            device.torchMode = enabled ? .on : .off
+        }
+    }
+
+    func setZoom(_ factor: CGFloat) {
+        configureCamera { device in
+            let maximum = min(device.activeFormat.videoMaxZoomFactor, 8)
+            device.videoZoomFactor = min(max(factor, 1), maximum)
+        }
+    }
+
+    func setExposureBias(_ bias: Float) {
+        configureCamera { device in
+            let minimum = device.minExposureTargetBias
+            let maximum = device.maxExposureTargetBias
+            device.setExposureTargetBias(min(max(bias, minimum), maximum))
+        }
+    }
+
+    func focus(at point: CGPoint) {
+        configureCamera { device in
+            let location = CGPoint(x: min(max(point.x, 0), 1), y: min(max(point.y, 0), 1))
+            if device.isFocusPointOfInterestSupported {
+                device.focusPointOfInterest = location
+                device.focusMode = device.isFocusModeSupported(.continuousAutoFocus) ? .continuousAutoFocus : .autoFocus
+            }
+            if device.isExposurePointOfInterestSupported {
+                device.exposurePointOfInterest = location
+                device.exposureMode = device.isExposureModeSupported(.continuousAutoExposure) ? .continuousAutoExposure : .autoExpose
+            }
+        }
+    }
+
+    func startRecording() {
+        guard !isRecording else { return }
+        isRecording = true
+        stream.startRecording()
+        emitRecording(true, "正在本地录制；停止后会请求保存到系统相册。")
+    }
+
+    func stopRecording() {
+        guard isRecording else { return }
+        isRecording = false
+        stream.stopRecording()
+        emitRecording(false, "正在完成本地录制文件并保存到相册。")
+    }
+
+    private func configureCamera(_ changes: @escaping (AVCaptureDevice) throws -> Void) {
+        guard let device = currentCamera else { return }
+        cameraQueue.async { [weak self] in
+            do {
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+                try changes(device)
+            } catch {
+                DispatchQueue.main.async {
+                    self?.onFatalError?("相机参数设置失败：\(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    private func emitRecording(_ recording: Bool, _ message: String) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onRecordingChange?(recording, message)
+        }
+    }
+
+    @objc
+    private func rtmpStatusHandler(_ notification: Notification) {
+        let event = Event.from(notification)
+        guard let data = event.data as? ASObject,
+              let code = data["code"] as? String else { return }
+        let rawDescription = data["description"] as? String ?? ""
+        let description = sanitizedDescription(rawDescription)
+        switch code {
+        case RTMPConnection.Code.connectSuccess.rawValue:
+            emit(.connecting, "服务器已连接，正在等待 publishStart 确认。")
+            stream.publish(target?.streamKey)
+        case RTMPStream.Code.publishStart.rawValue:
+            retryAttempt = 0
+            updateIdleTimer(disabled: true)
+            emit(.live, "服务器已确认发布，H.264/AAC 推流中。")
+        case RTMPConnection.Code.connectFailed.rawValue,
+             RTMPConnection.Code.connectClosed.rawValue,
+             RTMPStream.Code.connectFailed.rawValue,
+             RTMPStream.Code.connectClosed.rawValue,
+             RTMPStream.Code.publishBadName.rawValue:
+            handleDisconnect(description.isEmpty ? code : description)
+        case RTMPStream.Code.failed.rawValue:
+            handleDisconnect(description.isEmpty ? "RTMP 流失败" : description)
+        default:
+            break
+        }
+    }
+
+    @objc
+    private func rtmpErrorHandler(_ notification: Notification) {
+        guard !isManuallyStopped else { return }
+        connection.close()
+        handleDisconnect("网络 I/O 错误")
+    }
+
+    private func handleDisconnect(_ reason: String) {
+        updateIdleTimer(disabled: false)
+        guard !isManuallyStopped else {
+            emit(.idle, "已停止推流。")
+            return
+        }
+        guard shouldReconnect, retryAttempt < maximumRetryAttempt else {
+            emit(.error, "推流已停止：\(reason)")
+            onFatalError?("推流连接失败：\(reason)")
+            return
+        }
+        guard reconnectWorkItem == nil, let target else { return }
+        retryAttempt += 1
+        let delay = min(pow(2.0, Double(retryAttempt - 1)), 15.0)
+        emit(.reconnecting, "第 \(retryAttempt)/\(maximumRetryAttempt) 次重连，\(Int(delay)) 秒后尝试。\(reason)")
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.isManuallyStopped else { return }
+            self.reconnectWorkItem = nil
+            self.emit(.connecting, "正在重新连接 RTMP 服务器。")
+            self.connection.connect(target.server)
+        }
+        reconnectWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func emit(_ state: RTMPState, _ message: String) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onStateChange?(state, message)
+        }
+    }
+
+    private func updateIdleTimer(disabled: Bool) {
+        DispatchQueue.main.async {
+            UIApplication.shared.isIdleTimerDisabled = disabled
+        }
+    }
+
+    private func sanitizedDescription(_ description: String) -> String {
+        guard let key = target?.streamKey, !key.isEmpty else { return description }
+        return description.replacingOccurrences(of: key, with: "***")
+    }
+}
+
+extension RTMPPublisher: IORecorderDelegate {
+    func recorder(_ recorder: IORecorder, errorOccured error: IORecorder.Error) {
+        isRecording = false
+        emitRecording(false, "本地录制失败：\(String(describing: error))")
+    }
+
+    func recorder(_ recorder: IORecorder, finishWriting writer: AVAssetWriter) {
+        let outputURL = writer.outputURL
+        PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: outputURL)
+        } completionHandler: { [weak self] success, error in
+            if success {
+                try? FileManager.default.removeItem(at: outputURL)
+                self?.emitRecording(false, "本地录制已保存到系统相册。")
+            } else {
+                let reason = error?.localizedDescription ?? "未知错误"
+                self?.emitRecording(false, "保存相册失败：\(reason)。录制文件仍保留在 App 文档目录。")
+            }
+        }
+    }
+}
