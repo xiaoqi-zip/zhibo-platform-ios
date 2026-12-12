@@ -122,6 +122,52 @@ jobs:
           zip -qry ZhiBoPlatform-unsigned.ipa Payload
           ls -lh ZhiBoPlatform-unsigned.ipa
 
+      # 用 dSYM 把启动崩溃日志里的偏移翻译成函数名，定位 SIGTRAP 根因。
+      # 只改 CI 配置、不改 Swift 源码，二进制布局不变，偏移依然有效。
+      - name: Symbolicate crash offsets
+        if: steps.compile.outcome == 'success'
+        working-directory: apps/ios
+        run: |
+          set -uo pipefail
+          DWARF=""
+          for d in \
+            ".build/ZhiBoPlatform.xcarchive/dSYMs/ZhiBoPlatform.app.dSYM/Contents/Resources/DWARF/ZhiBoPlatform" \
+            ".build/DerivedData/Build/Products/Release-iphoneos/ZhiBoPlatform.app.dSYM/Contents/Resources/DWARF/ZhiBoPlatform" ; do
+            if [ -f "$d" ]; then DWARF="$d"; break; fi
+          done
+          {
+            echo "run_id: $GITHUB_RUN_ID"
+            echo "sha: $GITHUB_SHA"
+            echo "load: 0x100000000"
+            echo "dwarf: $DWARF"
+            echo "=== atos (offset -> symbol) ==="
+            echo "# 1163408 512588 513008 388968 21044 698172 700036"
+            if [ -n "$DWARF" ]; then
+              xcrun atos -arch arm64 -o "$DWARF" -l 0x100000000 \
+                0x10011C090 0x10007D24C 0x10007D3F0 0x10005EF68 0x100005234 0x1000AA73C 0x1000AAE84
+            else
+              echo "NO_DSYM_FOUND"
+              find .build -name "*.dSYM" -maxdepth 8 || true
+            fi
+          } > symbols.txt
+          cat symbols.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git checkout --orphan buildlog
+          git rm -rf --cached . > /dev/null 2>&1 || true
+          git add -f symbols.txt
+          git commit -m "symbols $GITHUB_RUN_ID" || true
+          git push -f origin buildlog
+
+      - name: Upload dSYM
+        if: steps.compile.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZhiBoPlatform-dSYM
+          path: apps/ios/.build/ZhiBoPlatform.xcarchive/dSYMs
+          retention-days: 14
+
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
