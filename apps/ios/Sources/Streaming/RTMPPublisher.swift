@@ -82,7 +82,9 @@ final class RTMPPublisher: NSObject {
         self.connection = connection
         self.stream = RTMPStream(connection: connection)
         super.init()
-        connection.timeout = 10
+        // connection.timeout 不能在 init 里设置：RTMPConnection.socket 是隐式解包可选，
+        // 仅在 connect() 内部创建，此时解包会触发 SIGTRAP 导致启动闪退。
+        // 改到 start() 中 connection.connect(...) 之后设置。
         connection.addEventListener(.rtmpStatus, selector: #selector(rtmpStatusHandler(_:)), observer: self)
         connection.addEventListener(.ioError, selector: #selector(rtmpErrorHandler(_:)), observer: self)
         stream.mixer.recorder.delegate = self
@@ -108,6 +110,8 @@ final class RTMPPublisher: NSObject {
         applyEncoding(encoding)
         emit(.connecting, "正在连接 RTMP 服务器；尚未收到发布确认。")
         connection.connect(target.server)
+        // 必须在 connect() 之后设置：此时 socket 已创建，setter 解包才安全。
+        connection.timeout = 10
     }
 
     func stop() {
