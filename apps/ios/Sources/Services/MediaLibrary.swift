@@ -10,7 +10,8 @@ struct MediaLibrary {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        try? directory.setResourceValues(values)
+        var target = directory
+        try? target.setResourceValues(values)
     }
 
     static func importVideo(from sourceURL: URL, suggestedName: String) throws -> PlaylistItem {

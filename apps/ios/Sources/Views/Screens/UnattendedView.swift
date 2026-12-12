@@ -337,11 +337,17 @@ struct UnattendedView: View {
             selectedPhoto = nil
         }
         do {
-            guard let url = try await item.loadFileRepresentation(type: UTType.movie) else {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
                 throw MediaImportError.photoUnavailable
             }
-            let name = "相册素材-\(url.deletingPathExtension().lastPathComponent)"
-            try await playlist.importVideo(from: url, suggestedName: name)
+            let ext = item.supportedContentTypes
+                .first(where: { $0.conforms(to: .movie) })?
+                .preferredFilenameExtension ?? "mov"
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("photo-\(UUID().uuidString).\(ext)")
+            try data.write(to: tempURL, options: .atomic)
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+            try await playlist.importVideo(from: tempURL, suggestedName: "相册素材")
         } catch {
             operationError = "相册素材导入失败：\(error.localizedDescription)"
         }

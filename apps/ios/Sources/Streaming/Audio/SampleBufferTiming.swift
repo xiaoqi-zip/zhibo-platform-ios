@@ -12,8 +12,8 @@ enum SampleBufferTiming {
         let status = CMSampleBufferCreateCopyWithNewTiming(
             allocator: kCFAllocatorDefault,
             sampleBuffer: sampleBuffer,
-            timingInfoEntries: 1,
-            timingInfoArray: &timing,
+            sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing,
             sampleBufferOut: &output
         )
         return status == noErr ? output : nil
