@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -42,6 +45,8 @@ jobs:
 
       # 先尝试 archive；若因签名限制失败，退回普通 build，避免整轮白等。
       - name: Compile app
+        id: compile
+        continue-on-error: true
         working-directory: apps/ios
         run: |
           set -uo pipefail
@@ -56,14 +61,45 @@ jobs:
             CODE_SIGN_IDENTITY=""
             PROVISIONING_PROFILE_SPECIFIER=""
           )
-          if xcodebuild archive "${COMMON[@]}" -archivePath .build/ZhiBoPlatform.xcarchive; then
+          rm -f build.log
+          if xcodebuild archive "${COMMON[@]}" -archivePath .build/ZhiBoPlatform.xcarchive 2>&1 | tee -a build.log; then
             echo "archive 成功"
             exit 0
           fi
           echo "::warning::archive 失败，改用普通 build 重试"
-          xcodebuild build "${COMMON[@]}" -derivedDataPath .build/DerivedData
+          xcodebuild build "${COMMON[@]}" -derivedDataPath .build/DerivedData 2>&1 | tee -a build.log
+
+      # 编译失败时把错误写进 buildlog 分支，便于用命令行直接读取，不依赖网页。
+      - name: Report build errors
+        if: steps.compile.outcome == 'failure'
+        working-directory: apps/ios
+        run: |
+          set -uo pipefail
+          ls -lh build.log || true
+          grep -nE "(error:|fatal error:|Undefined symbol|Command .* failed)" build.log | head -n 300 > build-errors.txt || true
+          {
+            echo "run_id: $GITHUB_RUN_ID"
+            echo "sha: $GITHUB_SHA"
+            echo "=== errors ==="
+            cat build-errors.txt
+            echo "=== tail 200 ==="
+            tail -n 200 build.log || true
+          } > report.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git checkout --orphan buildlog
+          git rm -rf --cached . > /dev/null
+          git add -f report.txt
+          git commit -m "build report $GITHUB_RUN_ID" || true
+          git push -f origin buildlog
+
+      - name: Fail job when compile failed
+        if: steps.compile.outcome == 'failure'
+        run: exit 1
 
       - name: Package unsigned IPA
+        if: steps.compile.outcome == 'success'
         working-directory: apps/ios
         run: |
           set -euo pipefail
