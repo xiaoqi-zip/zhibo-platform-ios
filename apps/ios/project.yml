@@ -30,8 +30,8 @@ targets:
       path: Resources/Info.plist
       properties:
         CFBundleDisplayName: 栖息智播
-        CFBundleShortVersionString: "1.2"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.3"
+        CFBundleVersion: "4"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

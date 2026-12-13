@@ -425,6 +425,7 @@ private struct RTMPConfigSheet: View {
                         }
                     }
                     Picker("帧率", selection: $live.framesPerSecond) {
+                        Text("15 FPS").tag(15)
                         Text("24 FPS").tag(24)
                         Text("30 FPS").tag(30)
                         Text("60 FPS").tag(60)

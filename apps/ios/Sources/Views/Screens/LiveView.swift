@@ -30,6 +30,12 @@ struct LiveView: View {
         }
         .onDisappear { live.leaveView() }
         .task { await live.autoStartPreviewIfPossible() }
+        .task {
+            while !Task.isCancelled {
+                live.refreshDiagnostics()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
     }
 
     private var diagnosticsCard: some View {
@@ -37,13 +43,22 @@ struct LiveView: View {
             SectionHeading(title: "预览诊断", subtitle: "预览不出画面时先看这里")
             LabeledContent("权限", value: live.permissionSummary)
             LabeledContent("相机设备", value: live.attachedCameraName)
+            LabeledContent("采集会话", value: live.diagnostics.sessionRunning ? "运行中" : "未运行")
+            LabeledContent("采集管线", value: live.diagnostics.mixerRunning ? "运行中" : "未运行")
+            LabeledContent("输入/输出", value: "\(live.diagnostics.inputCount)/\(live.diagnostics.outputCount)")
+            LabeledContent("采集尺寸", value: live.diagnostics.captureSize)
+            LabeledContent("预览连接", value: live.diagnostics.previewLink)
             LabeledContent("推流状态", value: live.state.title)
             HStack(spacing: 10) {
-                Button("重新挂载相机") {
-                    Task { await live.preparePreview() }
+                Button("复位采集") {
+                    live.restartCapture()
                 }
                 .buttonStyle(.bordered)
-                Button("打开系统设置") {
+                Button("复制诊断") {
+                    UIPasteboard.general.string = live.diagnostics.summaryText
+                }
+                .buttonStyle(.bordered)
+                Button("系统设置") {
                     guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                     UIApplication.shared.open(url)
                 }
@@ -56,10 +71,31 @@ struct LiveView: View {
 
     private var preview: some View {
         ZStack {
-            CameraPreviewRepresentable(session: live.publisher.previewSession, orientation: live.orientation, onTap: { point in
-                live.focus(at: point)
-            })
+            // 第二条渲染路径：直接把推流管线的真实帧用 Metal 画出来。
+            // 预览层的连接若建立失败，这里仍能看到画面，也便于判断采集是否真的有帧。
+            HKViewRepresentable(stream: live.publisher.stream, orientation: live.orientation)
                 .background(.black)
+            CameraPreviewRepresentable(
+                session: live.publisher.previewSession,
+                orientation: live.orientation,
+                onTap: { point in
+                    live.focus(at: point)
+                },
+                onDoubleTap: {
+                    live.flipCamera()
+                }
+            )
+            .background(Color.clear)
+            if live.countdownRemaining > 0 {
+                VStack(spacing: 6) {
+                    Text("\(live.countdownRemaining)")
+                        .font(.system(size: 64, weight: .bold, design: .rounded))
+                    Text("秒后开始推流").font(.caption)
+                }
+                .foregroundStyle(.white)
+                .padding(18)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16))
+            }
             if !live.cameraGranted {
                 VStack(spacing: 8) {
                     Image(systemName: "camera.fill").font(.largeTitle).foregroundStyle(AppTheme.muted)
@@ -164,7 +200,10 @@ struct LiveView: View {
             Slider(value: $live.contrast, in: 0.5...1.5, step: 0.01)
             LabeledContent("饱和度", value: String(format: "%.2f", live.saturation))
             Slider(value: $live.saturation, in: 0...2, step: 0.01)
-            Toggle("显示“栖息智播”水印", isOn: $live.watermarkEnabled)
+            Toggle("显示水印", isOn: $live.watermarkEnabled)
+            TextField("水印文字", text: $live.watermarkText)
+                .textFieldStyle(.roundedBorder)
+                .disabled(!live.watermarkEnabled)
             Button("恢复默认画面参数") {
                 live.brightness = 0
                 live.contrast = 1
@@ -191,6 +230,12 @@ struct LiveView: View {
                 Text("30 分钟").tag(30)
                 Text("60 分钟").tag(60)
                 Text("120 分钟").tag(120)
+            }
+            Picker("开播倒计时", selection: $live.startCountdownSeconds) {
+                Text("立即").tag(0)
+                Text("3 秒").tag(3)
+                Text("5 秒").tag(5)
+                Text("10 秒").tag(10)
             }
             Text("滤镜同时作用于预览、推流与本地录制，可在上方画面调节里继续微调。")
                 .font(.caption)
@@ -224,12 +269,20 @@ struct LiveView: View {
             }
             .pickerStyle(.segmented)
             Picker("帧率", selection: $live.framesPerSecond) {
+                Text("15 FPS").tag(15)
                 Text("24 FPS").tag(24)
                 Text("30 FPS").tag(30)
                 Text("60 FPS").tag(60)
             }
             .pickerStyle(.segmented)
             Stepper("视频码率：\(live.videoBitrateKbps) kbps", value: $live.videoBitrateKbps, in: 500...12_000, step: 500)
+            HStack(spacing: 8) {
+                Button("标准 2M") { live.videoBitrateKbps = 2_000 }
+                Button("高清 3.5M") { live.videoBitrateKbps = 3_500 }
+                Button("超清 6M") { live.videoBitrateKbps = 6_000 }
+            }
+            .buttonStyle(.bordered)
+            .font(.caption)
             Text("音频：AAC 128 kbps；关键帧间隔：2 秒")
                 .font(.caption).foregroundStyle(AppTheme.muted)
             Toggle("网络异常时自动重连（最多 5 次）", isOn: $live.autoReconnect)

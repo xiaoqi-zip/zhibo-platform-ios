@@ -42,6 +42,12 @@ final class LiveViewModel: ObservableObject {
     @Published var watermarkEnabled = false {
         didSet { updateVideoAppearance() }
     }
+    @Published var watermarkText = "栖息智播" {
+        didSet {
+            UserDefaults.standard.set(watermarkText, forKey: Keys.watermark)
+            updateVideoAppearance()
+        }
+    }
     @Published private(set) var isRecording = false
     @Published private(set) var recordingMessage = "本地录制未开启。"
     @Published var autoReconnect = true
@@ -80,6 +86,10 @@ final class LiveViewModel: ObservableObject {
     }
     /// 0 表示不自动停止，单位分钟。
     @Published var autoStopMinutes = 0
+    /// 开播倒计时秒数，0 表示立即开播。
+    @Published var startCountdownSeconds = 0
+    @Published private(set) var countdownRemaining = 0
+    @Published private(set) var diagnostics = CameraDiagnostics()
     @Published private(set) var streamBitrateKbps = 0
     @Published private(set) var elapsed: TimeInterval = 0
 
@@ -95,6 +105,7 @@ final class LiveViewModel: ObservableObject {
         static let bitrate = "live.bitrate"
         static let filter = "live.filter"
         static let keepAwake = "live.keep-awake"
+        static let watermark = "live.watermark-text"
     }
 
     init() {
@@ -136,6 +147,9 @@ final class LiveViewModel: ObservableObject {
         if defaults.object(forKey: Keys.keepAwake) != nil {
             keepScreenAwake = defaults.bool(forKey: Keys.keepAwake)
         }
+        if let saved = defaults.string(forKey: Keys.watermark), !saved.isEmpty {
+            watermarkText = saved
+        }
         updateVideoAppearance()
     }
 
@@ -144,7 +158,8 @@ final class LiveViewModel: ObservableObject {
             brightness: brightness,
             contrast: contrast,
             saturation: saturation,
-            watermarkEnabled: watermarkEnabled
+            watermarkEnabled: watermarkEnabled,
+            watermarkText: watermarkText
         )
     }
 
@@ -216,6 +231,22 @@ final class LiveViewModel: ObservableObject {
         publisher.attachedCameraName ?? "未挂载"
     }
 
+    /// 采集链路真实状态，供诊断卡片逐秒刷新。
+    func refreshDiagnostics() {
+        let info = publisher.captureDiagnostics()
+        if info != diagnostics {
+            diagnostics = info
+        }
+    }
+
+    /// 复位采集管线并重新挂载当前摄像头。
+    func restartCapture() {
+        lastError = nil
+        publisher.restartCapture(position: cameraPosition, mirrored: mirrored)
+        statusMessage = "已复位采集管线，正在重新挂载相机。"
+        refreshDiagnostics()
+    }
+
     var permissionSummary: String {
         "相机：\(PermissionService.describe(.video)) · 麦克风：\(PermissionService.describe(.audio))"
     }
@@ -227,6 +258,13 @@ final class LiveViewModel: ObservableObject {
         }
         guard cameraGranted else { return }
         lastError = nil
+        if startCountdownSeconds > 0 {
+            for remaining in stride(from: startCountdownSeconds, through: 1, by: -1) {
+                countdownRemaining = remaining
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            countdownRemaining = 0
+        }
         publisher.attachCamera(position: cameraPosition, mirrored: mirrored)
         if microphoneGranted {
             publisher.attachMicrophone()
@@ -245,6 +283,7 @@ final class LiveViewModel: ObservableObject {
         streamBitrateKbps = 0
         lastSampleBytes = 0
         lastSampleTime = nil
+        countdownRemaining = 0
         applyIdleTimer()
     }
 

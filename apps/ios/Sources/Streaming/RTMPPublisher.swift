@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMedia
 import Foundation
 import HaishinKit
 import Photos
@@ -28,23 +29,80 @@ enum RTMPState: String {
 }
 
 enum VideoResolution: String, Codable, CaseIterable, Identifiable {
+    case sd540
     case hd720
     case hd1080
 
     var id: String { rawValue }
-    var title: String { self == .hd720 ? "720p" : "1080p" }
-    var defaultBitrateKbps: Int { self == .hd720 ? 2_500 : 4_500 }
+
+    var title: String {
+        switch self {
+        case .sd540: return "540p"
+        case .hd720: return "720p"
+        case .hd1080: return "1080p"
+        }
+    }
+
+    var defaultBitrateKbps: Int {
+        switch self {
+        case .sd540: return 1_500
+        case .hd720: return 2_500
+        case .hd1080: return 4_500
+        }
+    }
 
     func size(isLandscape: Bool) -> CGSize {
-        let longSide: CGFloat = self == .hd720 ? 1_280 : 1_920
-        let shortSide: CGFloat = self == .hd720 ? 720 : 1_080
+        let longSide: CGFloat
+        let shortSide: CGFloat
+        switch self {
+        case .sd540:
+            longSide = 960
+            shortSide = 540
+        case .hd720:
+            longSide = 1_280
+            shortSide = 720
+        case .hd1080:
+            longSide = 1_920
+            shortSide = 1_080
+        }
         return isLandscape
             ? CGSize(width: longSide, height: shortSide)
             : CGSize(width: shortSide, height: longSide)
     }
 
     var sessionPreset: AVCaptureSession.Preset {
-        self == .hd720 ? .hd1280x720 : .hd1920x1080
+        // 540p 用 720p 采集再缩放到 960x540，避免部分机型不支持低分辨率预设。
+        switch self {
+        case .sd540, .hd720: return .hd1280x720
+        case .hd1080: return .hd1920x1080
+        }
+    }
+}
+
+/// 采集链路诊断信息，用于定位“有权限但预览黑屏”。
+struct CameraDiagnostics: Equatable {
+    var sessionRunning = false
+    var mixerRunning = false
+    var inputCount = 0
+    var outputCount = 0
+    var preset = "-"
+    var captureSize = "-"
+    var cameraName = "未挂载"
+    var previewLink = "未知"
+
+    var summaryText: String {
+        """
+        App: 栖息智播 1.3
+        权限相机: \(PermissionService.describe(.video))
+        权限麦克风: \(PermissionService.describe(.audio))
+        相机设备: \(cameraName)
+        采集尺寸: \(captureSize)
+        会话预设: \(preset)
+        采集会话运行: \(sessionRunning ? "是" : "否")
+        采集管线运行: \(mixerRunning ? "是" : "否")
+        输入/输出数: \(inputCount)/\(outputCount)
+        预览连接: \(previewLink)
+        """
     }
 }
 
@@ -180,6 +238,32 @@ final class RTMPPublisher: NSObject {
         stream.lockQueue.async {
             mixer.startRunning()
         }
+    }
+
+    /// 读取采集链路的真实状态，用于诊断黑屏问题。
+    func captureDiagnostics() -> CameraDiagnostics {
+        let session = stream.mixer.session
+        var info = CameraDiagnostics()
+        info.sessionRunning = session.isRunning
+        info.mixerRunning = stream.mixer.isRunning.value
+        info.inputCount = session.inputs.count
+        info.outputCount = session.outputs.count
+        info.preset = session.sessionPreset.rawValue
+        info.cameraName = attachedCameraName ?? "未挂载"
+        if let device = currentCamera {
+            let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+            info.captureSize = "\(dimensions.width)x\(dimensions.height)"
+        }
+        info.previewLink = CameraPreviewSignal.shared.summary
+        return info
+    }
+
+    /// 彻底复位采集：停会话、卸载设备、重新挂载、重新启动。
+    func restartCapture(position: AVCaptureDevice.Position, mirrored: Bool) {
+        stream.mixer.stopRunning()
+        stream.attachCamera(nil)
+        attachCamera(position: position, mirrored: mirrored)
+        ensurePreviewRunning()
     }
 
     func applyEncoding(_ encoding: StreamEncodingConfiguration) {
