@@ -154,6 +154,7 @@ final class LiveViewModel: ObservableObject {
     private var durationTask: Task<Void, Never>?
     private var lastSampleBytes: Int64 = 0
     private var lastSampleTime: Date?
+    private var templateObserver: NSObjectProtocol?
 
     private enum Keys {
         static let resolution = "live.resolution"
@@ -242,6 +243,73 @@ final class LiveViewModel: ObservableObject {
         }
         if let saved = defaults.string(forKey: Keys.watermark), !saved.isEmpty {
             watermarkText = saved
+        }
+        syncReconnectPolicy()
+        updateVideoAppearance()
+        templateObserver = NotificationCenter.default.addObserver(
+            forName: .settingsTemplateApplied, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.reloadFromDefaults() }
+        }
+    }
+
+    deinit {
+        if let observer = templateObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    /// 设置模板 / 场景预设应用后，从 UserDefaults 重新读取所有持久化参数并刷新推流器。
+    func reloadFromDefaults() {
+        let defaults = UserDefaults.standard
+        if let value = defaults.string(forKey: Keys.resolution), let saved = VideoResolution(rawValue: value) {
+            resolution = saved
+        }
+        if defaults.object(forKey: Keys.fps) != nil {
+            framesPerSecond = defaults.integer(forKey: Keys.fps)
+        }
+        if defaults.object(forKey: Keys.bitrate) != nil {
+            videoBitrateKbps = defaults.integer(forKey: Keys.bitrate)
+        }
+        if let value = defaults.string(forKey: Keys.bitrateMode), let saved = VideoBitrateMode(rawValue: value) {
+            videoBitrateMode = saved
+        }
+        if defaults.object(forKey: Keys.bFrame) != nil {
+            allowBFrame = defaults.bool(forKey: Keys.bFrame)
+        }
+        if let value = defaults.string(forKey: Keys.profile), let saved = VideoProfile(rawValue: value) {
+            profile = saved
+        }
+        if defaults.object(forKey: Keys.keyFrame) != nil {
+            keyFrameIntervalSeconds = defaults.integer(forKey: Keys.keyFrame)
+        }
+        if let value = defaults.string(forKey: Keys.scaling), let saved = VideoScalingMode(rawValue: value) {
+            scalingMode = saved
+        }
+        if defaults.object(forKey: Keys.audioBitrate) != nil {
+            audioBitrateKbps = defaults.integer(forKey: Keys.audioBitrate)
+        }
+        if let value = defaults.string(forKey: Keys.audioChannels), let raw = Int(value), let saved = AudioChannels(rawValue: raw) {
+            audioChannels = saved
+        }
+        if defaults.object(forKey: Keys.reconnectMax) != nil {
+            reconnectMaxAttempts = defaults.integer(forKey: Keys.reconnectMax)
+        }
+        if let value = defaults.string(forKey: Keys.reconnectBackoff), let saved = ReconnectPolicy.BackoffMode(rawValue: value) {
+            reconnectBackoff = saved
+        }
+        if defaults.object(forKey: Keys.keepAwake) != nil {
+            keepScreenAwake = defaults.bool(forKey: Keys.keepAwake)
+        }
+        if let saved = defaults.string(forKey: Keys.watermark), !saved.isEmpty {
+            watermarkText = saved
+        }
+        if let saved = defaults.string(forKey: Keys.filter), let preset = FilterPreset(rawValue: saved) {
+            filterPreset = preset
+            let values = preset.values
+            brightness = values.brightness
+            contrast = values.contrast
+            saturation = values.saturation
         }
         syncReconnectPolicy()
         updateVideoAppearance()
@@ -531,6 +599,8 @@ final class LiveViewModel: ObservableObject {
     }
 
     private func applyIdleTimer() {
-        UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && state.isActive
+        // 直播时勿扰也会保持屏幕常亮，即使单独的「屏幕常亮」开关关闭。
+        UIApplication.shared.isIdleTimerDisabled =
+            (keepScreenAwake || AppPrefs.shared.dndWhileLive) && state.isActive
     }
 }

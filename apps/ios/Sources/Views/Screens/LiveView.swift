@@ -6,10 +6,14 @@ struct LiveView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var live: LiveViewModel
     @EnvironmentObject private var unattended: UnattendedViewModel
+    @EnvironmentObject private var prefs: AppPrefs
     @State private var showTargetsSheet = false
     @State private var probeText: String?
     @State private var probeSuccess = false
     @State private var probing = false
+    @State private var showPreflight = false
+    @State private var preflightItems: [PreflightItem] = []
+    @State private var runningPreflight = false
 
     var body: some View {
         ScrollView {
@@ -39,6 +43,15 @@ struct LiveView: View {
                 live.refreshDiagnostics()
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
+        }
+        .sheet(isPresented: $showPreflight) {
+            PreflightSheetView(
+                run: runPreflight,
+                onProceed: {
+                    showPreflight = false
+                    Task { await appState.startNormalLive() }
+                }
+            )
         }
     }
 
@@ -348,15 +361,22 @@ struct LiveView: View {
                 }
                 .buttonStyle(.bordered)
             }
-            TextField("RTMP 地址，例如 rtmp://host/live", text: $appState.rtmpServer)
-                .textFieldStyle(.roundedBorder)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-            SecureField("Stream Key（不会在日志中展示）", text: $appState.streamKey)
-                .textFieldStyle(.roundedBorder)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+            if prefs.privacyMode && live.state.isActive {
+                LabeledContent("RTMP 地址", value: maskedServer)
+                LabeledContent("Stream Key", value: maskedKey)
+                Text("隐私模式：推流中已遮盖敏感信息，停止推流后可编辑。")
+                    .font(.caption).foregroundStyle(AppTheme.muted)
+            } else {
+                TextField("RTMP 地址，例如 rtmp://host/live", text: $appState.rtmpServer)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                SecureField("Stream Key（不会在日志中展示）", text: $appState.streamKey)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
             HStack(spacing: 8) {
                 Button { pasteFullAddress() } label: {
                     Label("粘贴拆分", systemImage: "doc.on.clipboard")
@@ -438,7 +458,11 @@ struct LiveView: View {
                 .buttonStyle(.borderedProminent)
             } else {
                 Button {
-                    Task { await appState.startNormalLive() }
+                    if prefs.preflightEnabled {
+                        showPreflight = true
+                    } else {
+                        Task { await appState.startNormalLive() }
+                    }
                 } label: {
                     Label("开始正常直播", systemImage: "dot.radiowaves.left.and.right").frame(maxWidth: .infinity)
                 }
@@ -455,5 +479,118 @@ struct LiveView: View {
 
     private var unattendedIsActive: Bool {
         unattended.isActive
+    }
+
+    private var maskedServer: String {
+        let s = appState.rtmpServer
+        guard !s.isEmpty else { return "（未填写）" }
+        if let range = s.range(of: "://") {
+            return String(s[..<range.upperBound]) + String(repeating: "•", count: 10)
+        }
+        return String(repeating: "•", count: 12)
+    }
+
+    private var maskedKey: String {
+        appState.streamKey.isEmpty ? "（未填写）" : String(repeating: "•", count: 16)
+    }
+
+    private func runPreflight() async -> [PreflightItem] {
+        await PreflightChecker.run(
+            rtmpServer: appState.rtmpServer,
+            streamKey: appState.streamKey,
+            bitrateKbps: live.videoBitrateKbps,
+            framesPerSecond: live.framesPerSecond,
+            cameraGranted: live.cameraGranted,
+            microphoneGranted: live.microphoneGranted
+        )
+    }
+}
+
+/// 开播前检查清单弹层。
+struct PreflightSheetView: View {
+    let run: () async -> [PreflightItem]
+    let onProceed: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var items: [PreflightItem] = []
+    @State private var running = false
+
+    private var hasFailure: Bool { items.contains { $0.severity == .fail } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if running && items.isEmpty {
+                    HStack { ProgressView(); Text("正在检查…").font(.footnote).foregroundStyle(AppTheme.muted) }
+                }
+                ForEach(items) { item in
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: icon(for: item.severity))
+                            .foregroundStyle(color(for: item.severity))
+                            .frame(width: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).font(.subheadline.weight(.medium))
+                            Text(item.detail).font(.caption).foregroundStyle(AppTheme.muted)
+                        }
+                        Spacer()
+                    }
+                    .listRowBackground(AppTheme.card)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.navy)
+            .navigationTitle("开播前检查")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("重新检查") { Task { await refresh() } }
+                        .disabled(running)
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    if hasFailure {
+                        Text("存在未通过项，仍可手动开播，但可能推流失败。")
+                            .font(.caption).foregroundStyle(.orange)
+                            .multilineTextAlignment(.center)
+                    }
+                    Button {
+                        onProceed()
+                    } label: {
+                        Label(hasFailure ? "仍要开始直播" : "开始直播", systemImage: "dot.radiowaves.left.and.right")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(running)
+                }
+                .padding(16)
+                .background(AppTheme.navy)
+            }
+            .task { await refresh() }
+        }
+    }
+
+    private func refresh() async {
+        running = true
+        items = await run()
+        running = false
+    }
+
+    private func icon(for severity: PreflightItem.Severity) -> String {
+        switch severity {
+        case .pass: return "checkmark.circle.fill"
+        case .warn: return "exclamationmark.triangle.fill"
+        case .fail: return "xmark.circle.fill"
+        }
+    }
+
+    private func color(for severity: PreflightItem.Severity) -> Color {
+        switch severity {
+        case .pass: return AppTheme.success
+        case .warn: return AppTheme.orange
+        case .fail: return .red
+        }
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 struct RootTabView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var lock: LockState
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -22,6 +23,7 @@ struct RootTabView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 appState.handleBackground()
+                lock.handleBackground()
             } else if phase == .active && appState.isBackendConfigured {
                 appState.startBackendEvents()
                 Task { await appState.refreshAll() }
@@ -34,6 +36,13 @@ struct RootTabView: View {
             Button("知道了") { appState.globalAlert = nil }
         } message: {
             Text(appState.globalAlert ?? "")
+        }
+        .overlay {
+            if lock.isLocked {
+                LockOverlayView()
+                    .environmentObject(lock)
+                    .transition(.opacity)
+            }
         }
     }
 }

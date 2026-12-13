@@ -51,6 +51,7 @@ final class AppState: ObservableObject {
     private let backendSocket = WebSocketClient()
     private var backendReconnectTask: Task<Void, Never>?
     private var backendReconnectAttempt = 0
+    private var templateObserver: NSObjectProtocol?
 
     private enum Keys {
         static let rtmpServer = "settings.rtmp.server"
@@ -70,6 +71,26 @@ final class AppState: ObservableObject {
         computerHost = UserDefaults.standard.string(forKey: Keys.computerHost) ?? ""
         computerPortText = UserDefaults.standard.string(forKey: Keys.computerPort) ?? "17861"
         computerToken = KeychainStore.string(for: Keys.computerToken) ?? ""
+        templateObserver = NotificationCenter.default.addObserver(
+            forName: .settingsTemplateApplied, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.reloadFromDefaults() }
+        }
+    }
+
+    deinit {
+        if let observer = templateObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    /// 设置模板应用后，从 UserDefaults 重读地址类配置（密钥仍由 Keychain 管理，不覆盖）。
+    func reloadFromDefaults() {
+        let d = UserDefaults.standard
+        if let value = d.string(forKey: Keys.rtmpServer) { rtmpServer = value }
+        if let value = d.string(forKey: Keys.backendURL) { backendBaseURLString = value }
+        if let value = d.string(forKey: Keys.computerHost) { computerHost = value }
+        if let value = d.string(forKey: Keys.computerPort) { computerPortText = value }
     }
 
     var isBackendConfigured: Bool {

@@ -2,6 +2,11 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var prefs: AppPrefs
+    @EnvironmentObject private var lock: LockState
+    @EnvironmentObject private var templates: SettingsTemplateStore
+    @State private var cacheSize = "计算中…"
+    @State private var clearing = false
 
     var body: some View {
         Form {
@@ -45,6 +50,48 @@ struct SettingsView: View {
                 LabeledContent("Stream Key", value: appState.streamKey.isEmpty ? "未配置" : "已保存到 Keychain")
             }
 
+            Section("安全与隐私") {
+                NavigationLink {
+                    AppLockSetupView().environmentObject(lock)
+                } label: {
+                    LabeledContent("应用密码锁", value: lock.hasPasscode ? "已开启" : "未开启")
+                }
+                Toggle("隐私模式（推流时遮盖 RTMP 地址与密钥）", isOn: $prefs.privacyMode)
+                Toggle("直播时勿扰（保持常亮、屏蔽提示音）", isOn: $prefs.dndWhileLive)
+                Toggle("开播前检查清单", isOn: $prefs.preflightEnabled)
+            }
+
+            Section("维护") {
+                LabeledContent("缓存占用", value: cacheSize)
+                Button { clearCache() } label: {
+                    Label(clearing ? "清理中…" : "清理缓存", systemImage: "trash")
+                }
+                .disabled(clearing)
+                ShareLink(item: AppLogger.shared.logFileURL) {
+                    Label("导出运行日志", systemImage: "square.and.arrow.up")
+                }
+                if AppLogger.shared.hasCrashLog {
+                    HStack {
+                        ShareLink(item: AppLogger.shared.crashFileURL) {
+                            Label("导出崩溃日志", systemImage: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90")
+                        }
+                        Spacer()
+                        Button(role: .destructive) {
+                            AppLogger.shared.clearCrashLog()
+                            cacheSize = CacheCleaner.humanReadableSize
+                        } label: { Text("清除") }
+                    }
+                }
+            }
+
+            Section("设置模板与场景预设") {
+                NavigationLink {
+                    SettingsTemplatesView().environmentObject(templates)
+                } label: {
+                    LabeledContent("管理模板与场景", value: "\(templates.templates.count) 个")
+                }
+            }
+
             Section("关于与限制") {
                 LabeledContent("应用", value: "栖息智播")
                 LabeledContent("Bundle ID", value: "com.qicheng.zhibo")
@@ -58,6 +105,19 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(AppTheme.navy)
         .navigationTitle("设置")
+        .task { refreshCache() }
+    }
+
+    private func refreshCache() {
+        cacheSize = CacheCleaner.humanReadableSize
+    }
+
+    private func clearCache() {
+        clearing = true
+        let freed = CacheCleaner.clear()
+        cacheSize = CacheCleaner.humanReadableSize
+        clearing = false
+        AppLogger.shared.info("清理缓存，释放约 \(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file))")
     }
 }
 
