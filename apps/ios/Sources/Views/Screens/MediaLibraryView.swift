@@ -91,7 +91,7 @@ struct MediaLibraryView: View {
                 Divider()
                 stat(title: "总时长", value: MediaMetadata.readableDuration(playlist.totalDurationSeconds))
                 Divider()
-                stat(title: "分类", value: Set(playlist.items.map(\.resolvedCategory)).count.description)
+                stat(title: "分类", value: "\(Set(playlist.items.map(\.resolvedCategory)).count) 类")
             }
             .frame(maxWidth: .infinity)
         }
@@ -254,7 +254,8 @@ struct MediaLibraryView: View {
         }
         var toDelete: [PlaylistItem] = []
         for group in playlist.duplicateGroups {
-            guard let keep = group.first else { continue }
+            // 保留最早添加的那一条，避免每次去重保留的条目不确定。
+            guard let keep = group.min(by: { $0.createdAt < $1.createdAt }) else { continue }
             toDelete.append(contentsOf: group.filter { $0.id != keep.id })
         }
         for item in toDelete {
@@ -309,16 +310,23 @@ struct MediaLibraryView: View {
 // MARK: - Thumbnail
 
 private final class ThumbnailCache: ObservableObject {
-    private var cache: [UUID: UIImage] = [:]
+    // 用 NSCache 限制数量，长列表滚动不会把内存一直撑大；NSCache 自身线程安全。
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 60
+        return cache
+    }()
 
-    func image(for item: PlaylistItem) -> UIImage? { cache[item.id] }
+    func image(for item: PlaylistItem) -> UIImage? {
+        cache.object(forKey: item.id.uuidString as NSString)
+    }
 
     func load(for item: PlaylistItem) async -> UIImage? {
-        if let img = cache[item.id] { return img }
+        if let img = image(for: item) { return img }
         let img = await Task.detached(priority: .utility) {
             MediaMetadata.thumbnail(for: item.localURL)
         }.value
-        if let img { await MainActor.run { self.cache[item.id] = img } }
+        if let img { cache.setObject(img, forKey: item.id.uuidString as NSString) }
         return img
     }
 }
@@ -386,9 +394,12 @@ private struct MediaDetailView: View {
                     Label("导出分享", systemImage: "square.and.arrow.up")
                 }
                 Button(role: .destructive) {
-                    if let index = playlist.items.firstIndex(where: { $0.id == item.id }) {
-                        try? playlist.delete(atOffsets: IndexSet(integer: index))
+                    guard let index = playlist.items.firstIndex(where: { $0.id == item.id }) else { return }
+                    do {
+                        try playlist.delete(atOffsets: IndexSet(integer: index))
                         dismiss()
+                    } catch {
+                        // 删除失败时留在当前页，避免出现"已删除"的假象。
                     }
                 } label: {
                     Label("从素材库删除", systemImage: "trash")

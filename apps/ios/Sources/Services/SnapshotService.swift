@@ -22,22 +22,13 @@ enum SnapshotService {
         return UIImage(cgImage: cropped, scale: scale, orientation: .up)
     }
 
-    @discardableResult
-    static func save(_ image: UIImage) -> String? {
-        var path: String?
-        if let data = image.jpegData(compressionQuality: 0.92) {
-            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let file = docs.appendingPathComponent("screenshot-\(Int(Date().timeIntervalSince1970)).jpg")
-            do {
-                try data.write(to: file, options: .atomic)
-                path = file.path
-            } catch {
-                path = nil
-            }
-        }
+    /// 只写系统相册，不再额外存 Documents，避免截图文件无限累积占用空间。
+    /// 写入是异步的，用回调告知真实结果，不能在失败时谎报成功。
+    static func save(_ image: UIImage, completion: @escaping (Bool) -> Void) {
         PHPhotoLibrary.shared().performChanges {
             PHAssetChangeRequest.creationRequestForAsset(from: image)
+        } completionHandler: { success, _ in
+            DispatchQueue.main.async { completion(success) }
         }
-        return path
     }
 }

@@ -177,8 +177,9 @@ final class UnattendedViewModel: ObservableObject {
             let date = scheduledStartDate
             scheduleStartTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(max(0, date.timeIntervalSinceNow) * 1_000_000_000))
-                guard let self, !Task.isCancelled else { return }
-                await self.scheduleStartHandler?()
+                // 回调尚未由界面注入时不要清掉开关，否则用户设置会被静默丢弃。
+                guard let self, !Task.isCancelled, let handler = self.scheduleStartHandler else { return }
+                await handler()
                 self.scheduleStartEnabled = false
             }
         }
@@ -186,8 +187,8 @@ final class UnattendedViewModel: ObservableObject {
             let date = scheduledStopDate
             scheduleStopTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(max(0, date.timeIntervalSinceNow) * 1_000_000_000))
-                guard let self, !Task.isCancelled else { return }
-                await self.scheduleStopHandler?()
+                guard let self, !Task.isCancelled, let handler = self.scheduleStopHandler else { return }
+                await handler()
                 self.scheduleStopEnabled = false
             }
         }

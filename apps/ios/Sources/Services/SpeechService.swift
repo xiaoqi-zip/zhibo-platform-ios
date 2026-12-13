@@ -37,14 +37,25 @@ final class SpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-        isSpeaking = true
+        publishSpeaking(true)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        isSpeaking = false
+        publishSpeaking(false)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        isSpeaking = false
+        publishSpeaking(false)
+    }
+
+    /// 代理回调线程不确定，统一回到主线程再改 @Published，避免后台发布导致界面异常。
+    private func publishSpeaking(_ value: Bool) {
+        if Thread.isMainThread {
+            isSpeaking = value
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.isSpeaking = value
+            }
+        }
     }
 }

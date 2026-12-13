@@ -289,8 +289,12 @@ struct LiveView: View {
                     screenshotMessage = "截图失败，请稍后重试。"
                     return
                 }
-                let path = SnapshotService.save(image)
-                screenshotMessage = path.map { "截图已保存：\($0)" } ?? "截图已保存到系统相册。"
+                screenshotMessage = "正在写入系统相册…"
+                SnapshotService.save(image) { success in
+                    screenshotMessage = success
+                        ? "截图已保存到系统相册。"
+                        : "写入相册失败，请检查相册权限（设置 → 栖息智播 → 照片）。"
+                }
             } label: {
                 Label("截图保存到相册", systemImage: "camera.viewfinder")
                     .frame(maxWidth: .infinity)
