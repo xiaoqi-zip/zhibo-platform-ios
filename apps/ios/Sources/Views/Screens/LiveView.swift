@@ -14,6 +14,7 @@ struct LiveView: View {
                 statusCard
                 cameraCard
                 appearanceCard
+                proCard
                 recordingCard
                 encodingCard
                 targetCard
@@ -72,6 +73,10 @@ struct LiveView: View {
                 StatusBadge(text: live.state.title, color: live.state == .live ? AppTheme.success : AppTheme.muted)
             }
             Text(live.statusMessage).font(.footnote).foregroundStyle(AppTheme.muted)
+            HStack(spacing: 8) {
+                StatusBadge(text: "码率 \(live.streamBitrateKbps) kbps", color: AppTheme.blue)
+                StatusBadge(text: "时长 \(live.elapsed.liveClockText)", color: AppTheme.muted)
+            }
             if let error = live.lastError {
                 ErrorBanner(message: error)
             }
@@ -135,13 +140,37 @@ struct LiveView: View {
             Slider(value: $live.contrast, in: 0.5...1.5, step: 0.01)
             LabeledContent("饱和度", value: String(format: "%.2f", live.saturation))
             Slider(value: $live.saturation, in: 0...2, step: 0.01)
-            Toggle("显示“智播平台”水印", isOn: $live.watermarkEnabled)
+            Toggle("显示“栖息智播”水印", isOn: $live.watermarkEnabled)
             Button("恢复默认画面参数") {
                 live.brightness = 0
                 live.contrast = 1
                 live.saturation = 1
             }
             .font(.caption)
+        }
+        .businessCard()
+    }
+
+    private var proCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeading(title: "专业控制", subtitle: "滤镜预设、屏幕常亮、画面方向与自动收播")
+            Picker("滤镜预设", selection: $live.filterPreset) {
+                ForEach(FilterPreset.allCases) { preset in
+                    Text(preset.title).tag(preset)
+                }
+            }
+            .pickerStyle(.segmented)
+            Toggle("直播时保持屏幕常亮", isOn: $live.keepScreenAwake)
+            Toggle("锁定当前画面方向", isOn: $live.orientationLocked)
+            Picker("自动收播", selection: $live.autoStopMinutes) {
+                Text("不自动").tag(0)
+                Text("30 分钟").tag(30)
+                Text("60 分钟").tag(60)
+                Text("120 分钟").tag(120)
+            }
+            Text("滤镜同时作用于预览、推流与本地录制，可在上方画面调节里继续微调。")
+                .font(.caption)
+                .foregroundStyle(AppTheme.muted)
         }
         .businessCard()
     }

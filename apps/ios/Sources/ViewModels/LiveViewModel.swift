@@ -65,16 +65,36 @@ final class LiveViewModel: ObservableObject {
         }
     }
     @Published var orientation: AVCaptureVideoOrientation = .portrait
+    @Published var orientationLocked = false
+    @Published var filterPreset: FilterPreset = .natural {
+        didSet {
+            UserDefaults.standard.set(filterPreset.rawValue, forKey: Keys.filter)
+            applyFilterPreset()
+        }
+    }
+    @Published var keepScreenAwake = true {
+        didSet {
+            UserDefaults.standard.set(keepScreenAwake, forKey: Keys.keepAwake)
+            applyIdleTimer()
+        }
+    }
+    /// 0 表示不自动停止，单位分钟。
+    @Published var autoStopMinutes = 0
+    @Published private(set) var streamBitrateKbps = 0
     @Published private(set) var elapsed: TimeInterval = 0
 
     let publisher = RTMPPublisher()
     private var liveStartedAt: Date?
     private var durationTask: Task<Void, Never>?
+    private var lastSampleBytes: Int64 = 0
+    private var lastSampleTime: Date?
 
     private enum Keys {
         static let resolution = "live.resolution"
         static let fps = "live.fps"
         static let bitrate = "live.bitrate"
+        static let filter = "live.filter"
+        static let keepAwake = "live.keep-awake"
     }
 
     init() {
@@ -105,6 +125,16 @@ final class LiveViewModel: ObservableObject {
                 self?.isRecording = recording
                 self?.recordingMessage = message
             }
+        }
+        if let saved = defaults.string(forKey: Keys.filter), let preset = FilterPreset(rawValue: saved) {
+            filterPreset = preset
+            let values = preset.values
+            brightness = values.brightness
+            contrast = values.contrast
+            saturation = values.saturation
+        }
+        if defaults.object(forKey: Keys.keepAwake) != nil {
+            keepScreenAwake = defaults.bool(forKey: Keys.keepAwake)
         }
         updateVideoAppearance()
     }
@@ -145,6 +175,7 @@ final class LiveViewModel: ObservableObject {
         publisher.attachCamera(position: cameraPosition, mirrored: mirrored)
         publisher.attachMicrophone()
         publisher.setMuted(muted)
+        publisher.ensurePreviewRunning()
         statusMessage = "相机预览已启用；尚未连接服务器。"
     }
 
@@ -158,6 +189,7 @@ final class LiveViewModel: ObservableObject {
         publisher.attachCamera(position: cameraPosition, mirrored: mirrored)
         publisher.attachMicrophone()
         publisher.setMuted(muted)
+        publisher.ensurePreviewRunning()
         publisher.start(target: target, encoding: encoding, autoReconnect: autoReconnect)
     }
 
@@ -167,6 +199,10 @@ final class LiveViewModel: ObservableObject {
         durationTask = nil
         liveStartedAt = nil
         elapsed = 0
+        streamBitrateKbps = 0
+        lastSampleBytes = 0
+        lastSampleTime = nil
+        applyIdleTimer()
     }
 
     func leaveView() {
@@ -222,6 +258,7 @@ final class LiveViewModel: ObservableObject {
     }
 
     func updateOrientation(_ deviceOrientation: UIDeviceOrientation) {
+        guard !orientationLocked else { return }
         let newOrientation: AVCaptureVideoOrientation
         switch deviceOrientation {
         case .landscapeLeft: newOrientation = .landscapeRight
@@ -244,6 +281,7 @@ final class LiveViewModel: ObservableObject {
     private func handleState(_ state: RTMPState, message: String) {
         self.state = state
         statusMessage = message
+        applyIdleTimer()
         switch state {
         case .live:
             if liveStartedAt == nil { liveStartedAt = Date() }
@@ -264,11 +302,45 @@ final class LiveViewModel: ObservableObject {
         guard durationTask == nil else { return }
         durationTask = Task { [weak self] in
             while !Task.isCancelled {
-                if let startedAt = self?.liveStartedAt {
-                    self?.elapsed = Date().timeIntervalSince(startedAt)
+                guard let self else { return }
+                if let startedAt = self.liveStartedAt {
+                    let current = Date().timeIntervalSince(startedAt)
+                    self.elapsed = current
+                    self.sampleBitrate()
+                    if self.autoStopMinutes > 0, current >= Double(self.autoStopMinutes) * 60 {
+                        self.stop()
+                        return
+                    }
                 }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
+    }
+
+    /// 用累计已发送字节数估算实时码率。
+    private func sampleBitrate() {
+        let now = Date()
+        let bytes = publisher.totalBytesOut
+        defer {
+            lastSampleBytes = bytes
+            lastSampleTime = now
+        }
+        guard let last = lastSampleTime else { return }
+        let interval = now.timeIntervalSince(last)
+        guard interval > 0 else { return }
+        let delta = bytes - lastSampleBytes
+        guard delta >= 0 else { return }
+        streamBitrateKbps = Int(Double(delta) * 8 / interval / 1_000)
+    }
+
+    private func applyFilterPreset() {
+        let values = filterPreset.values
+        brightness = values.brightness
+        contrast = values.contrast
+        saturation = values.saturation
+    }
+
+    private func applyIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && state.isActive
     }
 }

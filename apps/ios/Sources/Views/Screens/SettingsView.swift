@@ -46,7 +46,7 @@ struct SettingsView: View {
             }
 
             Section("关于与限制") {
-                LabeledContent("应用", value: "智播平台")
+                LabeledContent("应用", value: "栖息智播")
                 LabeledContent("Bundle ID", value: "com.qicheng.zhibo")
                 LabeledContent("推流库", value: "HaishinKit 1.6.2")
                 Text("当前工程在 Windows 环境生成，未经过 macOS/Xcode 编译、模拟器或真机验证。界面不会把未执行的功能伪报为成功。")

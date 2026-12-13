@@ -55,7 +55,7 @@ final class LiveVideoEffect: VideoEffect {
                 .font: UIFont.boldSystemFont(ofSize: 52),
                 .foregroundColor: UIColor.white
             ]
-            NSAttributedString(string: "智播平台", attributes: attributes).draw(at: CGPoint(x: 46, y: 20))
+            NSAttributedString(string: "栖息智播", attributes: attributes).draw(at: CGPoint(x: 46, y: 20))
         }
         guard let cgImage = image.cgImage else { return nil }
         return CIImage(cgImage: cgImage)

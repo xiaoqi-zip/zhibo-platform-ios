@@ -17,6 +17,7 @@ struct UnattendedView: View {
     @State private var isSimulating = false
     @State private var ttsTestText = ""
     @State private var isRequestingTTS = false
+    @State private var showRTMPConfig = false
 
     var body: some View {
         List {
@@ -49,6 +50,9 @@ struct UnattendedView: View {
                 await appState.refreshReplies()
                 appState.startBackendEvents()
             }
+        }
+        .sheet(isPresented: $showRTMPConfig) {
+            RTMPConfigSheet()
         }
     }
 
@@ -127,8 +131,14 @@ struct UnattendedView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(unattended.isStarting || playlist.items.isEmpty || appState.live.state.isActive)
                 }
-                NavigationLink("RTMP 与编码配置（沿用正常直播设置）") { LiveView() }
-                    .font(.caption)
+                Button {
+                    showRTMPConfig = true
+                } label: {
+                    Label("RTMP 与编码配置（沿用正常直播设置）", systemImage: "antenna.radiowaves.left.and.right")
+                        .font(.caption)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(AppTheme.blue)
                 if appState.live.state.isActive {
                     Text("正常直播运行中，本模式不可启动。").font(.caption).foregroundStyle(.red)
                 }
@@ -379,6 +389,57 @@ struct UnattendedView: View {
     private func moveItems(_ offsets: IndexSet, _ destination: Int) {
         guard !unattended.isActive else { return }
         playlist.move(fromOffsets: offsets, toOffset: destination)
+    }
+}
+
+private struct RTMPConfigSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var live: LiveViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("RTMP 地址，例如 rtmp://host/live", text: $appState.rtmpServer)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    SecureField("Stream Key（保存在 Keychain）", text: $appState.streamKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("推流地址")
+                } footer: {
+                    Text("无人直播与正常直播共用同一组 RTMP 配置。")
+                }
+
+                Section {
+                    Picker("分辨率", selection: $live.resolution) {
+                        ForEach(VideoResolution.allCases) { item in
+                            Text(item.title).tag(item)
+                        }
+                    }
+                    Picker("帧率", selection: $live.framesPerSecond) {
+                        Text("24 FPS").tag(24)
+                        Text("30 FPS").tag(30)
+                        Text("60 FPS").tag(60)
+                    }
+                    Stepper("视频码率：\(live.videoBitrateKbps) kbps", value: $live.videoBitrateKbps, in: 500...12_000, step: 500)
+                } header: {
+                    Text("编码参数")
+                } footer: {
+                    Text("编码参数修改后立即应用到采集与推流。")
+                }
+            }
+            .navigationTitle("推流与编码配置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
     }
 }
 

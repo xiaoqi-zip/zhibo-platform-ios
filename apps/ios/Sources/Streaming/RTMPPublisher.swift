@@ -48,6 +48,41 @@ enum VideoResolution: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// 简易滤镜预设：直接映射到 CIColorControls 的亮度 / 对比度 / 饱和度。
+enum FilterPreset: String, CaseIterable, Identifiable {
+    case natural
+    case bright
+    case warm
+    case cool
+    case vivid
+    case mono
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .natural: return "原图"
+        case .bright: return "清透"
+        case .warm: return "暖阳"
+        case .cool: return "冷调"
+        case .vivid: return "鲜艳"
+        case .mono: return "黑白"
+        }
+    }
+
+    /// (亮度, 对比度, 饱和度)
+    var values: (brightness: Double, contrast: Double, saturation: Double) {
+        switch self {
+        case .natural: return (0, 1, 1)
+        case .bright: return (0.06, 1.08, 1.10)
+        case .warm: return (0.03, 1.05, 1.22)
+        case .cool: return (-0.02, 1.06, 0.92)
+        case .vivid: return (0.01, 1.14, 1.38)
+        case .mono: return (0.02, 1.12, 0)
+        }
+    }
+}
+
 struct StreamEncodingConfiguration: Equatable {
     var resolution: VideoResolution = .hd720
     var framesPerSecond: Int = 30
@@ -122,6 +157,16 @@ final class RTMPPublisher: NSObject {
         connection.close()
         updateIdleTimer(disabled: false)
         emit(.idle, "已停止推流。")
+    }
+
+    /// 已发送字节数。仅在连接建立后读取，避免解包尚未创建的 socket。
+    var totalBytesOut: Int64 {
+        connection.connected ? connection.totalBytesOut : 0
+    }
+
+    /// 显式启动采集管线，确保预览能拿到帧。
+    func ensurePreviewRunning() {
+        stream.mixer.startRunning()
     }
 
     func applyEncoding(_ encoding: StreamEncodingConfiguration) {
