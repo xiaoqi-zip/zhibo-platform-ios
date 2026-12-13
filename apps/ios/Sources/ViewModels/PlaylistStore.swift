@@ -51,7 +51,8 @@ final class PlaylistStore: ObservableObject {
     }
 
     func importVideo(from url: URL, suggestedName: String) async throws {
-        try await importMedia(from: url, suggestedName: suggestedName, detectDuplicates: false)
+        // 走统一入口以同时记录内容指纹，否则这些素材永远无法参与后续的重复检测。
+        try await importMedia(from: url, suggestedName: suggestedName, detectDuplicates: true)
     }
 
     /// 导入通用素材（视频/图片/音频）。detectDuplicates 为真时，哈希命中已有素材则抛错拒绝导入。
@@ -107,7 +108,10 @@ final class PlaylistStore: ObservableObject {
                 if copy.category == nil { copy.category = MediaMetadata.category(for: url) }
                 if copy.fileSize == nil { copy.fileSize = MediaMetadata.fileSize(for: url) }
                 if copy.durationSeconds == nil { copy.durationSeconds = MediaMetadata.durationSeconds(for: url) }
-                if copy.contentHash == nil { copy.contentHash = MediaMetadata.contentHash(for: url) }
+                // 超过 200MB 的素材不在启动时算全文件指纹，避免长时间读盘、发热和掉电。
+                if copy.contentHash == nil, let size = copy.fileSize, size <= 200 * 1024 * 1024 {
+                    copy.contentHash = MediaMetadata.contentHash(for: url)
+                }
                 return copy
             }.value
             if let index = items.firstIndex(where: { $0.id == item.id }) {

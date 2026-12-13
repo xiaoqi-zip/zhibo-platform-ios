@@ -47,6 +47,8 @@ final class UnattendedViewModel: ObservableObject {
     let publisher = RTMPPublisher()
     private let streamer = AssetPlaylistStreamer()
     private var pendingSource: PendingSource?
+    /// 欢迎语每次开播只播一次，避免自动重连成功后重复朗读。
+    private var welcomePlayed = false
 
     private struct PendingSource {
         let items: [PlaylistItem]
@@ -124,6 +126,7 @@ final class UnattendedViewModel: ObservableObject {
         }
         isStarting = true
         lastError = nil
+        welcomePlayed = false
         pendingSource = PendingSource(
             items: playlist.items,
             mode: playlist.playbackMode,
@@ -139,6 +142,7 @@ final class UnattendedViewModel: ObservableObject {
         isStarting = false
         streamer.stop()
         publisher.stop()
+        SpeechService.shared.stop()
         currentItemName = "未播放"
         currentItemNumber = 0
         currentItemCount = 0
@@ -194,7 +198,8 @@ final class UnattendedViewModel: ObservableObject {
         rtmpMessage = message
         switch state {
         case .live:
-            if speakWelcomeOnStart, let welcome = ScriptLibrary.shared.welcomeScript {
+            if speakWelcomeOnStart, !welcomePlayed, let welcome = ScriptLibrary.shared.welcomeScript {
+                welcomePlayed = true
                 SpeechService.shared.speak(welcome.content)
             }
             guard let source = pendingSource else { return }

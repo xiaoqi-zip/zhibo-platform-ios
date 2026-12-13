@@ -548,11 +548,11 @@ final class LiveViewModel: ObservableObject {
                 if Task.isCancelled { return }
                 guard let self, self.isRecording else { return }
                 self.publisher.stopRecording()
-                var waited = 0
-                while self.isRecording, waited < 30 {
+                // stopRecording 会立刻把录制状态置为 false，无法用它判断上一段是否写完，
+                // 因此固定等待写盘完成，避免新分段覆盖仍未结束的旧文件。
+                for _ in 0..<20 {
                     try? await Task.sleep(nanoseconds: 100_000_000)
                     if Task.isCancelled { return }
-                    waited += 1
                 }
                 guard !Task.isCancelled else { return }
                 self.publisher.startRecording()

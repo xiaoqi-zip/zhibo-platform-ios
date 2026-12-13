@@ -174,10 +174,18 @@ struct UnattendedView: View {
             Toggle("定时开播", isOn: $unattended.scheduleStartEnabled)
             if unattended.scheduleStartEnabled {
                 DatePicker("开播时间", selection: $unattended.scheduledStartDate, displayedComponents: [.date, .hourAndMinute])
+                if unattended.scheduledStartDate <= Date() {
+                    Label("开播时间已过，不会触发，请重新选择。", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(AppTheme.orange)
+                }
             }
             Toggle("定时停播", isOn: $unattended.scheduleStopEnabled)
             if unattended.scheduleStopEnabled {
                 DatePicker("停播时间", selection: $unattended.scheduledStopDate, displayedComponents: [.date, .hourAndMinute])
+                if unattended.scheduledStopDate <= Date() {
+                    Label("停播时间已过，不会触发，请重新选择。", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(AppTheme.orange)
+                }
             }
             Toggle("开播时朗读欢迎语（本机扬声器）", isOn: $unattended.speakWelcomeOnStart)
         } header: {

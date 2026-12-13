@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// 增强素材库：搜索、分类、排序、缩略图、重命名、预览、分享、重复检测。
 struct MediaLibraryView: View {
     @EnvironmentObject private var playlist: PlaylistStore
+    @EnvironmentObject private var unattended: UnattendedViewModel
 
     @State private var searchText = ""
     @State private var categoryFilter: MediaCategory?
@@ -237,12 +238,20 @@ struct MediaLibraryView: View {
     }
 
     private func deleteItem(_ item: PlaylistItem) {
+        guard !unattended.isActive else {
+            operationError = "无人直播正在播放，暂时不能删除素材。请先停止推流。"
+            return
+        }
         guard let index = playlist.items.firstIndex(where: { $0.id == item.id }) else { return }
         do { try playlist.delete(atOffsets: IndexSet(integer: index)) }
         catch { operationError = error.localizedDescription }
     }
 
     private func deduplicate() {
+        guard !unattended.isActive else {
+            operationError = "无人直播正在播放，暂时不能清理重复素材。请先停止推流。"
+            return
+        }
         var toDelete: [PlaylistItem] = []
         for group in playlist.duplicateGroups {
             guard let keep = group.first else { continue }
@@ -342,22 +351,28 @@ private struct MediaThumbnail: View {
 private struct MediaDetailView: View {
     @EnvironmentObject private var playlist: PlaylistStore
     @EnvironmentObject private var unattended: UnattendedViewModel
+    @Environment(\.dismiss) private var dismiss
     @State private var quickLookURL: URL?
     let item: PlaylistItem
+
+    /// 始终取素材库里的最新版本，避免重命名后仍显示旧名称。
+    private var current: PlaylistItem {
+        playlist.items.first(where: { $0.id == item.id }) ?? item
+    }
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(item.displayName).font(.title3.bold())
-                    Label(item.fileName, systemImage: "doc").font(.caption).foregroundStyle(AppTheme.muted)
+                    Text(current.displayName).font(.title3.bold())
+                    Label(current.fileName, systemImage: "doc").font(.caption).foregroundStyle(AppTheme.muted)
                 }
             }
             Section("元数据") {
-                row("分类", item.resolvedCategory.title)
-                row("大小", item.readableSize)
-                row("时长", item.readableDuration)
-                if let hash = item.contentHash {
+                row("分类", current.resolvedCategory.title)
+                row("大小", current.readableSize)
+                row("时长", current.readableDuration)
+                if let hash = current.contentHash {
                     row("内容指纹", String(hash.prefix(16)) + "…")
                 }
             }
@@ -367,12 +382,13 @@ private struct MediaDetailView: View {
                 } label: {
                     Label("预览", systemImage: "eye")
                 }
-                ShareLink(item: item.localURL, preview: SharePreview(item.displayName, image: Image(systemName: item.resolvedCategory.systemImage))) {
+                ShareLink(item: item.localURL, preview: SharePreview(current.displayName, image: Image(systemName: current.resolvedCategory.systemImage))) {
                     Label("导出分享", systemImage: "square.and.arrow.up")
                 }
                 Button(role: .destructive) {
                     if let index = playlist.items.firstIndex(where: { $0.id == item.id }) {
                         try? playlist.delete(atOffsets: IndexSet(integer: index))
+                        dismiss()
                     }
                 } label: {
                     Label("从素材库删除", systemImage: "trash")

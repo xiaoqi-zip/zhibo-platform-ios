@@ -66,7 +66,11 @@ struct ScriptLibraryView: View {
                         Button(role: .destructive) { library.delete(script) } label: { Label("删除", systemImage: "trash") }
                     }
                 }
-                .onDelete { library.delete(atOffsets: $0) }
+                .onDelete { offsets in
+                    // 搜索过滤后列表索引与完整数组不一致，必须按条目本身删除。
+                    let targets = offsets.compactMap { visibleScripts.indices.contains($0) ? visibleScripts[$0] : nil }
+                    targets.forEach { library.delete($0) }
+                }
             } header: {
                 Text("话术列表（\(visibleScripts.count)）")
             }
