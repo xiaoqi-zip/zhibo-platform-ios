@@ -22,6 +22,10 @@ import {
 import { VolcTtsClient } from './tts.js';
 import type { TtsClient } from './tts.js';
 import { AutomationService } from './automation.js';
+import { AccountStore } from './accounts.js';
+import { AdminStore, registerAdminRoutes } from './admin.js';
+import { LicenseStore } from './licensing.js';
+import { registerMobileAuthRoutes } from './mobile-auth.js';
 import { PLATFORMS } from './types.js';
 import {
   parseLimit,
@@ -52,6 +56,7 @@ function validToken(provided: string | undefined, expected: string): boolean {
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const startedAt = Date.now();
   const config = options.config || loadConfig();
   const app = Fastify({ logger: options.logger ?? false });
   const db = createDatabase(config.databasePath);
@@ -59,6 +64,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const comments = new CommentRepository(db);
   const replies = new ReplyRepository(db);
   const settings = new SettingsRepository(db);
+  const licensing = new LicenseStore(db);
+  const accounts = new AccountStore(db, config.smsProvider);
+  const admin = new AdminStore(db);
   const webSocketEvents = new WebSocketEventPublisher();
   const events = options.events || webSocketEvents;
   const audioStore = options.audioStore || new AudioStore(config.audioDir);
@@ -99,6 +107,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   app.addHook('onRequest', async (request, reply) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (!config.apiToken || pathname === '/health' || pathname.startsWith('/audio/')) return;
+    // 后台页面与接口自带本机限制 + 后台令牌校验；App 端授权/账号接口面向终端用户，不暴露服务端 API_TOKEN
+    if (
+      pathname.startsWith('/admin')
+      || pathname.startsWith('/api/admin')
+      || pathname.startsWith('/api/license/')
+      || pathname.startsWith('/api/auth/')
+    ) return;
     if (!validToken(request.headers.authorization, config.apiToken)) {
       await reply
         .code(401)
@@ -276,6 +291,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     socket.on('close', () => webSocketEvents.remove(socket));
     socket.on('error', () => webSocketEvents.remove(socket));
   });
+
+  registerMobileAuthRoutes(app, { licensing, accounts });
+  registerAdminRoutes(app, { config, admin, licensing, accounts, startedAt });
 
   return app;
 }

@@ -29,6 +29,9 @@ export function createTestConfig(overrides: Partial<AppConfig> = {}): AppConfig 
       wechat: { endpoint: '', token: '' },
       bilibili: { endpoint: '', token: '' },
     },
+    adminPassword: '',
+    adminLocalOnly: true,
+    smsProvider: 'dev',
     ...overrides,
   };
 }

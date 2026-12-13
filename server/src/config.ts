@@ -22,6 +22,9 @@ export interface AppConfig {
   volcVoiceId: string;
   volcTtsEndpoint: string;
   platformReplies: Record<Platform, PlatformReplyConfig>;
+  adminPassword: string;
+  adminLocalOnly: boolean;
+  smsProvider: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -58,5 +61,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     volcVoiceId: env.VOLC_VOICE_ID?.trim() || '',
     volcTtsEndpoint: env.VOLC_TTS_ENDPOINT?.trim() || 'https://openspeech.bytedance.com/api/v1/tts',
     platformReplies,
+    adminPassword: env.ADMIN_PASSWORD?.trim() || '',
+    adminLocalOnly: (env.ADMIN_LOCAL_ONLY?.trim() || 'true') !== 'false',
+    smsProvider: env.SMS_PROVIDER?.trim() || 'dev',
   };
 }

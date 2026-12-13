@@ -88,6 +88,122 @@ export function createDatabase(path: string): SqliteDatabase {
       ON reply_logs(platform, room_id, user_id, status, created_at);
     CREATE INDEX IF NOT EXISTS idx_replies_created
       ON reply_logs(status, created_at);
+
+    -- 授权密钥：密钥仅存哈希，明文只在生成时展示一次
+    CREATE TABLE IF NOT EXISTS licenses (
+      id TEXT PRIMARY KEY,
+      key_hash TEXT NOT NULL UNIQUE,
+      key_prefix TEXT NOT NULL,
+      masked_key TEXT NOT NULL,
+      plan TEXT NOT NULL,
+      note TEXT,
+      max_devices INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('active', 'disabled')),
+      expires_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    -- 授权绑定的设备（一个密钥可绑定多台手机）
+    CREATE TABLE IF NOT EXISTS devices (
+      id TEXT PRIMARY KEY,
+      license_id TEXT NOT NULL REFERENCES licenses(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL,
+      device_model TEXT NOT NULL,
+      os_version TEXT NOT NULL,
+      app_version TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('active', 'blocked')),
+      first_seen_at INTEGER NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      UNIQUE(license_id, device_id)
+    );
+
+    -- App 激活后拿到的校验令牌，用于心跳
+    CREATE TABLE IF NOT EXISTS license_sessions (
+      token_hash TEXT PRIMARY KEY,
+      license_id TEXT NOT NULL REFERENCES licenses(id) ON DELETE CASCADE,
+      device_row_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+
+    -- 终端用户账号（手机号 / 账号密码 / 微信 / QQ 预留）
+    CREATE TABLE IF NOT EXISTS accounts (
+      id TEXT PRIMARY KEY,
+      username TEXT UNIQUE,
+      phone TEXT UNIQUE,
+      password_hash TEXT,
+      nickname TEXT NOT NULL,
+      avatar_url TEXT,
+      wechat_openid TEXT UNIQUE,
+      qq_openid TEXT UNIQUE,
+      status TEXT NOT NULL CHECK(status IN ('active', 'disabled')),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS account_sessions (
+      token_hash TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS login_logs (
+      id TEXT PRIMARY KEY,
+      account_id TEXT,
+      kind TEXT NOT NULL,
+      identifier TEXT,
+      ip TEXT,
+      device_info TEXT,
+      success INTEGER NOT NULL,
+      reason TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sms_codes (
+      phone TEXT PRIMARY KEY,
+      code_hash TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      sent_at INTEGER NOT NULL
+    );
+
+    -- 管理后台账号（只在本机使用，密码仅存哈希）
+    CREATE TABLE IF NOT EXISTS admin_users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+      token_hash TEXT PRIMARY KEY,
+      admin_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+      ip TEXT,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id TEXT PRIMARY KEY,
+      admin_id TEXT,
+      action TEXT NOT NULL,
+      target TEXT,
+      detail TEXT,
+      ip TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_devices_license
+      ON devices(license_id, status);
+    CREATE INDEX IF NOT EXISTS idx_devices_last_seen
+      ON devices(last_seen_at);
+    CREATE INDEX IF NOT EXISTS idx_login_logs_created
+      ON login_logs(created_at);
+    CREATE INDEX IF NOT EXISTS idx_audit_created
+      ON admin_audit_logs(created_at);
   `);
   return db;
 }

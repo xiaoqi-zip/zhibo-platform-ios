@@ -5,6 +5,7 @@ import UIKit
 @MainActor
 struct ZhiBoPlatformApp: App {
     @StateObject private var appState = AppState()
+    @StateObject private var license = LicenseService()
 
     init() {
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
@@ -14,8 +15,9 @@ struct ZhiBoPlatformApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootTabView()
+            RootGateView()
                 .environmentObject(appState)
+                .environmentObject(license)
                 .environmentObject(AppPrefs.shared)
                 .environmentObject(LockState.shared)
                 .environmentObject(SettingsTemplateStore.shared)
