@@ -98,10 +98,12 @@ final class PlaylistStore: ObservableObject {
 
     /// 后台补齐旧素材缺失的分类、时长、大小、哈希（不阻塞界面）。
     func backfillMetadata() async {
-        for item in items {
+        let snapshot = items
+        for item in snapshot {
             guard item.fileSize == nil || item.durationSeconds == nil || item.category == nil || item.contentHash == nil else { continue }
-            let updated = await Task.detached(priority: .utility) { [url = item.localURL, old = item] -> PlaylistItem in
-                var copy = old
+            let updated = await Task.detached(priority: .utility) { () -> PlaylistItem in
+                var copy = item
+                let url = item.localURL
                 if copy.category == nil { copy.category = MediaMetadata.category(for: url) }
                 if copy.fileSize == nil { copy.fileSize = MediaMetadata.fileSize(for: url) }
                 if copy.durationSeconds == nil { copy.durationSeconds = MediaMetadata.durationSeconds(for: url) }
