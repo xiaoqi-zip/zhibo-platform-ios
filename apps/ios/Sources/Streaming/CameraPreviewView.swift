@@ -17,6 +17,10 @@ final class CameraPreviewSignal {
         lock.unlock()
     }
 
+    func reset() {
+        update(connected: false, reason: "未尝试")
+    }
+
     var summary: String {
         lock.lock()
         defer { lock.unlock() }
@@ -25,11 +29,9 @@ final class CameraPreviewSignal {
 }
 
 /// 直接绑定 AVCaptureSession 的预览视图。
-/// 除了依赖系统自动创建连接，还会在拿不到连接时手工补一条预览连接：
-/// 采集输入若是以 addInputWithNoConnections 方式加入（HaishinKit 在 iOS 13+ 上就是这样做的），
-/// 系统不会再为预览层自动建连接，表现就是“权限已给、会话在跑、画面全黑”。
+/// 连接补全放在 RTMPPublisher 的采集串行队列里做，避免与推流管线同时配置会话导致崩溃。
 struct CameraPreviewRepresentable: UIViewRepresentable {
-    let session: AVCaptureSession
+    let publisher: RTMPPublisher
     var orientation: AVCaptureVideoOrientation = .portrait
     var mirrored: Bool = false
     var onTap: ((CGPoint) -> Void)?
@@ -67,12 +69,12 @@ struct CameraPreviewRepresentable: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.require(toFail: doubleTap)
         view.addGestureRecognizer(tap)
-        view.bind(session: session)
+        view.bind(publisher: publisher)
         return view
     }
 
     func updateUIView(_ view: CameraPreviewUIView, context: Context) {
-        view.bind(session: session)
+        view.bind(publisher: publisher)
         view.previewLayer.videoGravity = .resizeAspect
         if let connection = view.previewLayer.connection {
             if connection.isVideoOrientationSupported {
@@ -81,22 +83,19 @@ struct CameraPreviewRepresentable: UIViewRepresentable {
             if connection.isVideoMirroringSupported {
                 connection.isVideoMirrored = mirrored
             }
-        } else {
-            view.refreshConnectionState()
         }
         context.coordinator.onTap = onTap
         context.coordinator.onDoubleTap = onDoubleTap
     }
 
     static func dismantleUIView(_ view: CameraPreviewUIView, coordinator: Coordinator) {
-        view.bind(session: nil)
+        view.previewLayer.session = nil
     }
 }
 
 final class CameraPreviewUIView: UIView {
     let previewLayer = AVCaptureVideoPreviewLayer()
-    private var retryWorkItem: DispatchWorkItem?
-    private var isChecking = false
+    private weak var registeredPublisher: RTMPPublisher?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -118,77 +117,14 @@ final class CameraPreviewUIView: UIView {
         CATransaction.commit()
     }
 
-    func bind(session: AVCaptureSession?) {
+    func bind(publisher: RTMPPublisher) {
+        let session = publisher.previewSession
         if previewLayer.session !== session {
             previewLayer.session = session
-            scheduleConnectionCheck(retry: 3)
-            return
         }
-        guard session != nil else {
-            CameraPreviewSignal.shared.update(connected: false, reason: "未绑定会话")
-            return
-        }
-        // 视图每秒刷新时不要重复补连接，只在仍然没有连接时重试。
-        if previewLayer.connection == nil, !isChecking {
-            scheduleConnectionCheck(retry: 2)
-        }
-    }
-
-    /// 会话刚挂上时输入可能还没加入，稍等后检查连接是否建立。
-    private func scheduleConnectionCheck(retry: Int) {
-        guard !isChecking else { return }
-        isChecking = true
-        retryWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.isChecking = false
-            self.ensureConnection(retry: retry)
-        }
-        retryWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
-    }
-
-    func refreshConnectionState() {
-        if previewLayer.connection != nil {
-            CameraPreviewSignal.shared.update(connected: true, reason: "系统自动连接")
-        } else {
-            CameraPreviewSignal.shared.update(connected: false, reason: "预览层暂无连接")
-        }
-    }
-
-    private func ensureConnection(retry: Int) {
-        guard let session = previewLayer.session else { return }
-        if previewLayer.connection != nil {
-            CameraPreviewSignal.shared.update(connected: true, reason: "系统自动连接")
-            return
-        }
-        guard let deviceInput = session.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first,
-              let port = deviceInput.ports.first(where: { $0.mediaType == .video }) else {
-            // 输入还没加入，再等一轮。
-            if retry > 0 {
-                scheduleConnectionCheck(retry: retry - 1)
-            } else {
-                CameraPreviewSignal.shared.update(connected: false, reason: "会话里没有视频输入")
-            }
-            return
-        }
-
-        let connection: AVCaptureConnection? = AVCaptureConnection(inputPort: port, videoPreviewLayer: previewLayer)
-        if let connection {
-            session.beginConfiguration()
-            if session.canAddConnection(connection) {
-                session.addConnection(connection)
-            }
-            session.commitConfiguration()
-        }
-
-        if previewLayer.connection != nil {
-            CameraPreviewSignal.shared.update(connected: true, reason: "已手工补连接")
-        } else if retry > 0 {
-            CameraPreviewSignal.shared.update(connected: false, reason: "补连接重试中")
-            scheduleConnectionCheck(retry: retry - 1)
-        } else {
-            CameraPreviewSignal.shared.update(connected: false, reason: "预览层拿不到连接")
+        if registeredPublisher !== publisher {
+            registeredPublisher = publisher
+            publisher.registerPreviewLayer(previewLayer)
         }
     }
 }

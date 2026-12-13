@@ -73,10 +73,14 @@ struct LiveView: View {
         ZStack {
             // 第二条渲染路径：直接把推流管线的真实帧用 Metal 画出来。
             // 预览层的连接若建立失败，这里仍能看到画面，也便于判断采集是否真的有帧。
-            HKViewRepresentable(stream: live.publisher.stream, orientation: live.orientation)
-                .background(.black)
+            if live.cameraGranted {
+                HKViewRepresentable(stream: live.publisher.stream, orientation: live.orientation)
+                    .background(.black)
+            } else {
+                Color.black
+            }
             CameraPreviewRepresentable(
-                session: live.publisher.previewSession,
+                publisher: live.publisher,
                 orientation: live.orientation,
                 onTap: { point in
                     live.focus(at: point)

@@ -92,7 +92,7 @@ struct CameraDiagnostics: Equatable {
 
     var summaryText: String {
         """
-        App: 栖息智播 1.3
+        App: 栖息智播 1.4
         权限相机: \(PermissionService.describe(.video))
         权限麦克风: \(PermissionService.describe(.audio))
         相机设备: \(cameraName)
@@ -159,6 +159,8 @@ final class RTMPPublisher: NSObject {
     private let videoEffect = LiveVideoEffect()
     private let cameraQueue = DispatchQueue(label: "com.qicheng.zhibo.camera")
     private var currentCamera: AVCaptureDevice?
+    private weak var previewLayerRef: AVCaptureVideoPreviewLayer?
+    private var lastPreviewLink = "未知"
     private var isRecording = false
 
     private var target: RTMPTarget?
@@ -233,11 +235,64 @@ final class RTMPPublisher: NSObject {
     /// 显式启动采集管线，确保预览能拿到帧。
     /// 必须排到与 attachCamera 同一条 lockQueue 上：attachCamera 是异步挂载输入，
     /// 若在输入加入前就 startRunning，会话会因“没有输入”启动失败且之后不会自动恢复。
+    /// 启动前先补预览连接，整个配置过程都在同一条串行队列上，避免与推流管线并发配置会话。
     func ensurePreviewRunning() {
         let mixer = stream.mixer
-        stream.lockQueue.async {
+        stream.lockQueue.async { [weak self] in
+            self?.repairPreviewLinkLocked()
+            // 某些路径会在没有输入时先调用过 startRunning，混流器会记成“已运行”而实际会话没跑，
+            // 这里纠正一次，否则后续 startRunning 会被直接跳过，画面永远出不来。
+            if mixer.isRunning.value, !mixer.session.isRunning {
+                mixer.stopRunning()
+            }
             mixer.startRunning()
         }
+    }
+
+    /// 预览视图创建后登记，便于在采集串行队列上补预览连接。
+    func registerPreviewLayer(_ layer: AVCaptureVideoPreviewLayer) {
+        previewLayerRef = layer
+        if layer.connection != nil {
+            updatePreviewLink(true, "系统自动连接")
+        } else {
+            updatePreviewLink(false, "等待采集启动")
+        }
+    }
+
+    /// 必须在 stream.lockQueue 上调用。
+    /// HaishinKit 在 iOS 13+ 用 addInputWithNoConnections 挂输入，系统不会自动给预览层建连接，
+    /// 表现为有权限、会话在跑、画面全黑，这里手工补一条预览连接。
+    private func repairPreviewLinkLocked() {
+        guard let layer = previewLayerRef else {
+            updatePreviewLink(false, "预览视图未就绪")
+            return
+        }
+        let session = stream.mixer.session
+        guard layer.session === session else {
+            updatePreviewLink(false, "预览层未绑定会话")
+            return
+        }
+        if layer.connection != nil {
+            updatePreviewLink(true, "系统自动连接")
+            return
+        }
+        guard let input = session.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first,
+              let port = input.ports.first(where: { $0.mediaType == .video }) else {
+            updatePreviewLink(false, "会话里没有视频输入")
+            return
+        }
+        let connection: AVCaptureConnection? = AVCaptureConnection(inputPort: port, videoPreviewLayer: layer)
+        session.beginConfiguration()
+        if let connection, session.canAddConnection(connection) {
+            session.addConnection(connection)
+        }
+        session.commitConfiguration()
+        updatePreviewLink(layer.connection != nil, layer.connection != nil ? "已手工补连接" : "补连接失败")
+    }
+
+    private func updatePreviewLink(_ connected: Bool, _ text: String) {
+        lastPreviewLink = text
+        CameraPreviewSignal.shared.update(connected: connected, reason: text)
     }
 
     /// 读取采集链路的真实状态，用于诊断黑屏问题。
@@ -254,7 +309,7 @@ final class RTMPPublisher: NSObject {
             let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
             info.captureSize = "\(dimensions.width)x\(dimensions.height)"
         }
-        info.previewLink = CameraPreviewSignal.shared.summary
+        info.previewLink = previewLayerRef?.connection != nil ? lastPreviewLink : (lastPreviewLink.isEmpty ? "未知" : lastPreviewLink)
         return info
     }
 
