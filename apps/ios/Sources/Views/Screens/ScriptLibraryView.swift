@@ -93,7 +93,8 @@ struct ScriptLibraryView: View {
             ScriptEditorView(existing: editing)
                 .environmentObject(library)
         }
-        .onDisappear { speech.stop() }
+        // 这里不能停朗读：无人直播可能正在播欢迎语，离开话术库页不应打断它。
+        // 试听由编辑器自己负责在关闭时停止。
     }
 }
 

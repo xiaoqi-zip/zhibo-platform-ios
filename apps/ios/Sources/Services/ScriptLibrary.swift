@@ -90,14 +90,14 @@ final class ScriptLibrary: ObservableObject {
     // MARK: - Persistence
 
     private func load() {
-        guard let data = try? Data(contentsOf: storeURL),
-              let decoded = try? JSONDecoder().decode([ScriptItem].self, from: data) else {
+        // 只有首次启动（文件不存在）才写入默认话术；
+        // 用户主动删光后再次启动应保持为空，不能凭空恢复。
+        guard let data = try? Data(contentsOf: storeURL) else {
             scripts = defaultScripts()
             save()
             return
         }
-        scripts = decoded
-        if scripts.isEmpty { scripts = defaultScripts(); save() }
+        scripts = (try? JSONDecoder().decode([ScriptItem].self, from: data)) ?? []
     }
 
     private func save() {

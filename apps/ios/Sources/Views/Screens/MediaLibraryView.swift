@@ -117,6 +117,8 @@ struct MediaLibraryView: View {
             }
         } header: {
             Text("筛选与排序")
+        } footer: {
+            Text("这里的排序只影响本页显示，不改变无人直播的播放顺序；删除素材会同时把它从无人直播播放列表移除。")
         }
         .listRowBackground(AppTheme.card)
     }
