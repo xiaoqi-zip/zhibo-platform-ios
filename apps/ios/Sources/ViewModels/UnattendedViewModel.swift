@@ -14,6 +14,36 @@ final class UnattendedViewModel: ObservableObject {
     @Published var lastError: String?
     @Published var ttsStatus = "未收到 TTS 音频。收到后只有成功解码才会进入推流链路。"
 
+    // 定时开播/停播（本地调度，App 重启后由界面恢复重设）
+    @Published var scheduleStartEnabled: Bool = false {
+        didSet { persistSchedule(); applySchedule() }
+    }
+    @Published var scheduleStopEnabled: Bool = false {
+        didSet { persistSchedule(); applySchedule() }
+    }
+    @Published var scheduledStartDate: Date = Date().addingTimeInterval(3600) {
+        didSet { persistSchedule(); applySchedule() }
+    }
+    @Published var scheduledStopDate: Date = Date().addingTimeInterval(7200) {
+        didSet { persistSchedule(); applySchedule() }
+    }
+    @Published var speakWelcomeOnStart: Bool = true {
+        didSet { UserDefaults.standard.set(speakWelcomeOnStart, forKey: ScheduleKeys.speakWelcome) }
+    }
+
+    var scheduleStartHandler: (@MainActor () async -> Void)?
+    var scheduleStopHandler: (@MainActor () async -> Void)?
+    private var scheduleStartTask: Task<Void, Never>?
+    private var scheduleStopTask: Task<Void, Never>?
+
+    private enum ScheduleKeys {
+        static let startEnabled = "unattended.schedule.startEnabled"
+        static let stopEnabled = "unattended.schedule.stopEnabled"
+        static let startDate = "unattended.schedule.startDate"
+        static let stopDate = "unattended.schedule.stopDate"
+        static let speakWelcome = "unattended.speakWelcome"
+    }
+
     let publisher = RTMPPublisher()
     private let streamer = AssetPlaylistStreamer()
     private var pendingSource: PendingSource?
@@ -60,6 +90,15 @@ final class UnattendedViewModel: ObservableObject {
         }
         streamer.onTTSStatus = { [weak self] message in
             Task { @MainActor in self?.ttsStatus = message }
+        }
+
+        let defaults = UserDefaults.standard
+        scheduleStartEnabled = defaults.bool(forKey: ScheduleKeys.startEnabled)
+        scheduleStopEnabled = defaults.bool(forKey: ScheduleKeys.stopEnabled)
+        if let date = defaults.object(forKey: ScheduleKeys.startDate) as? Date { scheduledStartDate = date }
+        if let date = defaults.object(forKey: ScheduleKeys.stopDate) as? Date { scheduledStopDate = date }
+        if defaults.object(forKey: ScheduleKeys.speakWelcome) != nil {
+            speakWelcomeOnStart = defaults.bool(forKey: ScheduleKeys.speakWelcome)
         }
     }
 
@@ -115,11 +154,49 @@ final class UnattendedViewModel: ObservableObject {
         }
     }
 
+    // MARK: - 定时调度
+
+    private func persistSchedule() {
+        let defaults = UserDefaults.standard
+        defaults.set(scheduleStartEnabled, forKey: ScheduleKeys.startEnabled)
+        defaults.set(scheduleStopEnabled, forKey: ScheduleKeys.stopEnabled)
+        defaults.set(scheduledStartDate, forKey: ScheduleKeys.startDate)
+        defaults.set(scheduledStopDate, forKey: ScheduleKeys.stopDate)
+    }
+
+    /// 根据当前设置启动/重置定时任务。回调由界面注入。
+    func applySchedule() {
+        scheduleStartTask?.cancel()
+        scheduleStopTask?.cancel()
+        let now = Date()
+        if scheduleStartEnabled, scheduledStartDate > now {
+            let date = scheduledStartDate
+            scheduleStartTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, date.timeIntervalSinceNow) * 1_000_000_000))
+                guard let self, !Task.isCancelled else { return }
+                await self.scheduleStartHandler?()
+                self.scheduleStartEnabled = false
+            }
+        }
+        if scheduleStopEnabled, scheduledStopDate > now {
+            let date = scheduledStopDate
+            scheduleStopTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, date.timeIntervalSinceNow) * 1_000_000_000))
+                guard let self, !Task.isCancelled else { return }
+                await self.scheduleStopHandler?()
+                self.scheduleStopEnabled = false
+            }
+        }
+    }
+
     private func handleRTMPState(_ state: RTMPState, message: String) {
         rtmpState = state
         rtmpMessage = message
         switch state {
         case .live:
+            if speakWelcomeOnStart, let welcome = ScriptLibrary.shared.welcomeScript {
+                SpeechService.shared.speak(welcome.content)
+            }
             guard let source = pendingSource else { return }
             pendingSource = nil
             Task { await startPendingSource(source) }

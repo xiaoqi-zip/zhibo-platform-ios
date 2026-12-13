@@ -14,11 +14,13 @@ struct LiveView: View {
     @State private var showPreflight = false
     @State private var preflightItems: [PreflightItem] = []
     @State private var runningPreflight = false
+    @State private var previewFrame: CGRect = .zero
+    @State private var screenshotMessage: String?
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                preview
+                preview.captureFrame($previewFrame)
                 statusCard
                 cameraCard
                 diagnosticsCard
@@ -277,7 +279,28 @@ struct LiveView: View {
             .buttonStyle(.borderedProminent)
             .tint(live.isRecording ? .red : AppTheme.orange)
             .disabled(!live.isRecording && !live.cameraGranted)
+            Stepper(value: $live.recordingSegmentMinutes, in: 0...180, step: 5) {
+                Text(live.recordingSegmentMinutes > 0 ? "分段间隔：\(live.recordingSegmentMinutes) 分钟" : "分段录制：关闭")
+            }
+            Text("开启后每到间隔自动结束当前段并开始下一段，各自保存为独立文件；0 表示不分段。")
+                .font(.caption2).foregroundStyle(AppTheme.muted)
+            Button {
+                guard let image = SnapshotService.capture(previewFrame: previewFrame) else {
+                    screenshotMessage = "截图失败，请稍后重试。"
+                    return
+                }
+                let path = SnapshotService.save(image)
+                screenshotMessage = path.map { "截图已保存：\($0)" } ?? "截图已保存到系统相册。"
+            } label: {
+                Label("截图保存到相册", systemImage: "camera.viewfinder")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!live.cameraGranted)
             Text(live.recordingMessage).font(.caption).foregroundStyle(AppTheme.muted)
+            if let screenshotMessage {
+                Text(screenshotMessage).font(.caption).foregroundStyle(AppTheme.muted)
+            }
         }
         .businessCard()
     }

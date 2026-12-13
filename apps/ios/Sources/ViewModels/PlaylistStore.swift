@@ -1,6 +1,15 @@
 import Combine
 import Foundation
 
+enum MediaLibraryError: LocalizedError {
+    case duplicate(PlaylistItem)
+    var errorDescription: String? {
+        switch self {
+        case .duplicate(let item): return "素材库中已存在相同内容：\(item.displayName)"
+        }
+    }
+}
+
 @MainActor
 final class PlaylistStore: ObservableObject {
     @Published private(set) var items: [PlaylistItem] = [] {
@@ -38,13 +47,71 @@ final class PlaylistStore: ObservableObject {
         if let raw = UserDefaults.standard.string(forKey: Keys.audioMode), let saved = UnattendedAudioMode(rawValue: raw) {
             audioMode = saved
         }
+        Task { await backfillMetadata() }
     }
 
     func importVideo(from url: URL, suggestedName: String) async throws {
-        let item = try await Task.detached(priority: .userInitiated) {
-            try MediaLibrary.importVideo(from: url, suggestedName: suggestedName)
+        try await importMedia(from: url, suggestedName: suggestedName, detectDuplicates: false)
+    }
+
+    /// 导入通用素材（视频/图片/音频）。detectDuplicates 为真时，哈希命中已有素材则抛错拒绝导入。
+    func importMedia(from url: URL, suggestedName: String, detectDuplicates: Bool = true) async throws {
+        let hash: String?
+        if detectDuplicates {
+            hash = await Task.detached(priority: .userInitiated) {
+                MediaMetadata.contentHash(for: url)
+            }.value
+            if let hash, let existing = item(withHash: hash) {
+                throw MediaLibraryError.duplicate(existing)
+            }
+        } else {
+            hash = nil
+        }
+        var item = try await Task.detached(priority: .userInitiated) {
+            try MediaLibrary.importMedia(from: url, suggestedName: suggestedName)
         }.value
+        if detectDuplicates {
+            item.contentHash = hash
+        }
         items.append(item)
+    }
+
+    func rename(_ item: PlaylistItem, to newName: String) {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items[index].displayName = name
+    }
+
+    var totalDurationSeconds: Double {
+        items.compactMap(\.durationSeconds).reduce(0, +)
+    }
+
+    /// 内容哈希相同的重复素材分组（每组 ≥2）。
+    var duplicateGroups: [[PlaylistItem]] {
+        let groups = Dictionary(grouping: items) { $0.contentHash ?? "" }
+        return groups.values.filter { $0.count > 1 && !($0.first?.contentHash?.isEmpty ?? true) }
+    }
+
+    func item(withHash hash: String) -> PlaylistItem? {
+        items.first { $0.contentHash == hash }
+    }
+
+    /// 后台补齐旧素材缺失的分类、时长、大小、哈希（不阻塞界面）。
+    func backfillMetadata() async {
+        for item in items {
+            guard item.fileSize == nil || item.durationSeconds == nil || item.category == nil || item.contentHash == nil else { continue }
+            let updated = await Task.detached(priority: .utility) { [url = item.localURL, old = item] -> PlaylistItem in
+                var copy = old
+                if copy.category == nil { copy.category = MediaMetadata.category(for: url) }
+                if copy.fileSize == nil { copy.fileSize = MediaMetadata.fileSize(for: url) }
+                if copy.durationSeconds == nil { copy.durationSeconds = MediaMetadata.durationSeconds(for: url) }
+                if copy.contentHash == nil { copy.contentHash = MediaMetadata.contentHash(for: url) }
+                return copy
+            }.value
+            if let index = items.firstIndex(where: { $0.id == item.id }) {
+                items[index] = updated
+            }
+        }
     }
 
     func move(fromOffsets: IndexSet, toOffset: Int) {

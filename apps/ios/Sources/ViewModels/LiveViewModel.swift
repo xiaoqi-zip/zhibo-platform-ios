@@ -52,6 +52,13 @@ final class LiveViewModel: ObservableObject {
     }
     @Published private(set) var isRecording = false
     @Published private(set) var recordingMessage = "本地录制未开启。"
+    @Published var recordingSegmentMinutes: Int = 0 {
+        didSet {
+            UserDefaults.standard.set(recordingSegmentMinutes, forKey: Keys.segmentMinutes)
+            if isRecording { restartSegmentLoop() }
+        }
+    }
+    private var segmentTask: Task<Void, Never>?
     @Published var autoReconnect = true
     @Published var resolution: VideoResolution = .hd720 {
         didSet {
@@ -172,6 +179,7 @@ final class LiveViewModel: ObservableObject {
         static let filter = "live.filter"
         static let keepAwake = "live.keep-awake"
         static let watermark = "live.watermark-text"
+        static let segmentMinutes = "live.recording-segment-minutes"
     }
 
     init() {
@@ -181,6 +189,9 @@ final class LiveViewModel: ObservableObject {
         }
         if defaults.object(forKey: Keys.fps) != nil {
             framesPerSecond = defaults.integer(forKey: Keys.fps)
+        }
+        if defaults.object(forKey: Keys.segmentMinutes) != nil {
+            recordingSegmentMinutes = defaults.integer(forKey: Keys.segmentMinutes)
         }
         if defaults.object(forKey: Keys.bitrate) != nil {
             videoBitrateKbps = defaults.integer(forKey: Keys.bitrate)
@@ -227,8 +238,10 @@ final class LiveViewModel: ObservableObject {
         }
         publisher.onRecordingChange = { [weak self] recording, message in
             Task { @MainActor in
-                self?.isRecording = recording
-                self?.recordingMessage = message
+                guard let self else { return }
+                self.isRecording = recording
+                self.recordingMessage = message
+                if !recording { self.stopSegmentLoop() }
             }
         }
         if let saved = defaults.string(forKey: Keys.filter), let preset = FilterPreset(rawValue: saved) {
@@ -267,6 +280,9 @@ final class LiveViewModel: ObservableObject {
         }
         if defaults.object(forKey: Keys.fps) != nil {
             framesPerSecond = defaults.integer(forKey: Keys.fps)
+        }
+        if defaults.object(forKey: Keys.segmentMinutes) != nil {
+            recordingSegmentMinutes = defaults.integer(forKey: Keys.segmentMinutes)
         }
         if defaults.object(forKey: Keys.bitrate) != nil {
             videoBitrateKbps = defaults.integer(forKey: Keys.bitrate)
@@ -475,7 +491,10 @@ final class LiveViewModel: ObservableObject {
 
     func handleBackground() {
         if state.isActive { stop() }
-        if isRecording { publisher.stopRecording() }
+        if isRecording {
+            stopSegmentLoop()
+            publisher.stopRecording()
+        }
         publisher.setTorch(false)
         torchEnabled = false
     }
@@ -499,6 +518,7 @@ final class LiveViewModel: ObservableObject {
 
     func toggleRecording() async {
         if isRecording {
+            stopSegmentLoop()
             publisher.stopRecording()
             return
         }
@@ -513,6 +533,41 @@ final class LiveViewModel: ObservableObject {
         }
         lastError = nil
         publisher.startRecording()
+        startSegmentLoop()
+    }
+
+    // MARK: - 录制分段
+
+    private func startSegmentLoop() {
+        stopSegmentLoop()
+        let minutes = recordingSegmentMinutes
+        guard minutes > 0 else { return }
+        segmentTask = Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(nanoseconds: UInt64(minutes * 60) * 1_000_000_000)
+                if Task.isCancelled { return }
+                guard let self, self.isRecording else { return }
+                self.publisher.stopRecording()
+                var waited = 0
+                while self.isRecording, waited < 30 {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    if Task.isCancelled { return }
+                    waited += 1
+                }
+                guard !Task.isCancelled else { return }
+                self.publisher.startRecording()
+            }
+        }
+    }
+
+    private func stopSegmentLoop() {
+        segmentTask?.cancel()
+        segmentTask = nil
+    }
+
+    private func restartSegmentLoop() {
+        guard isRecording else { return }
+        startSegmentLoop()
     }
 
     func updateOrientation(_ deviceOrientation: UIDeviceOrientation) {

@@ -5,17 +5,42 @@ struct PlaylistItem: Codable, Identifiable, Hashable {
     var displayName: String
     let fileName: String
     let createdAt: Int64
+    var fileSize: Int64?
+    var durationSeconds: Double?
+    var category: MediaCategory?
+    var contentHash: String?
 
-    init(id: UUID = UUID(), displayName: String, fileName: String, createdAt: Int64 = Date().unixMilliseconds) {
+    init(
+        id: UUID = UUID(),
+        displayName: String,
+        fileName: String,
+        createdAt: Int64 = Date().unixMilliseconds,
+        fileSize: Int64? = nil,
+        durationSeconds: Double? = nil,
+        category: MediaCategory? = nil,
+        contentHash: String? = nil
+    ) {
         self.id = id
         self.displayName = displayName
         self.fileName = fileName
         self.createdAt = createdAt
+        self.fileSize = fileSize
+        self.durationSeconds = durationSeconds
+        self.category = category
+        self.contentHash = contentHash
     }
 
     var localURL: URL {
         MediaLibrary.directory.appendingPathComponent(fileName)
     }
+
+    /// 优先用已存分类，缺失则按扩展名现算。
+    var resolvedCategory: MediaCategory {
+        category ?? MediaMetadata.category(for: localURL)
+    }
+
+    var readableDuration: String { MediaMetadata.readableDuration(durationSeconds) }
+    var readableSize: String { MediaMetadata.readableSize(fileSize) }
 }
 
 enum PlaybackMode: String, Codable, CaseIterable, Identifiable {

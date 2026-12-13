@@ -23,7 +23,9 @@ struct UnattendedView: View {
         List {
             previewSection
             statusSection
+            scheduleSection
             playlistSection
+            toolsSection
             automationSection
             ttsSection
             simulatorSection
@@ -43,6 +45,14 @@ struct UnattendedView: View {
             Task { await importPhoto(item) }
         }
         .task {
+            unattended.scheduleStartHandler = { [weak appState] in
+                await appState?.startUnattendedLive()
+            }
+            unattended.scheduleStopHandler = { [weak unattended, weak appState] in
+                unattended?.stop()
+                await appState?.live.autoStartPreviewIfPossible()
+            }
+            unattended.applySchedule()
             if appState.isBackendConfigured {
                 await appState.refreshAutomation()
                 await appState.refreshProducts()
@@ -155,6 +165,43 @@ struct UnattendedView: View {
             Text("运行状态")
         } footer: {
             Text("服务器 publishStart 与素材解码分开显示；不配置后台模式，退到后台即停止。")
+        }
+        .listRowBackground(AppTheme.card)
+    }
+
+    private var scheduleSection: some View {
+        Section {
+            Toggle("定时开播", isOn: $unattended.scheduleStartEnabled)
+            if unattended.scheduleStartEnabled {
+                DatePicker("开播时间", selection: $unattended.scheduledStartDate, displayedComponents: [.date, .hourAndMinute])
+            }
+            Toggle("定时停播", isOn: $unattended.scheduleStopEnabled)
+            if unattended.scheduleStopEnabled {
+                DatePicker("停播时间", selection: $unattended.scheduledStopDate, displayedComponents: [.date, .hourAndMinute])
+            }
+            Toggle("开播时朗读欢迎语（本机扬声器）", isOn: $unattended.speakWelcomeOnStart)
+        } header: {
+            Text("定时与欢迎语")
+        } footer: {
+            Text("定时任务依赖 App 在前台运行；退到后台或被杀会失效。欢迎语走本机扬声器，不进入推流音频。")
+        }
+        .listRowBackground(AppTheme.card)
+    }
+
+    private var toolsSection: some View {
+        Section {
+            NavigationLink {
+                MediaLibraryView()
+            } label: {
+                Label("素材库管理", systemImage: "photo.stack")
+            }
+            NavigationLink {
+                ScriptLibraryView()
+            } label: {
+                Label("话术库管理", systemImage: "text.bubble")
+            }
+        } header: {
+            Text("工具")
         }
         .listRowBackground(AppTheme.card)
     }
