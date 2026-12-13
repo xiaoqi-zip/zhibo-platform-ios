@@ -162,33 +162,78 @@ final class LiveViewModel: ObservableObject {
         isPreparing = true
         defer { isPreparing = false }
         lastError = nil
-        let permissions = await PermissionService.requestCameraAndMicrophone()
-        cameraGranted = permissions.camera
-        microphoneGranted = permissions.microphone
-        guard permissions.camera, permissions.microphone else {
-            lastError = "相机或麦克风权限未授权。请前往系统设置开启；当前不会推流。"
-            statusMessage = "权限不足，预览与推流不可用。"
-            return
+
+        // 相机是预览的前提；麦克风失败不影响画面显示。
+        let cameraAllowed = await PermissionService.requestCamera()
+        cameraGranted = cameraAllowed
+
+        if cameraAllowed {
+            startCameraPreview()
+        } else {
+            lastError = "相机权限未授权，无法显示预览。请到「设置 → 栖息智播」打开相机。"
+            statusMessage = "相机权限不足，预览不可用。"
         }
+
+        let microphoneAllowed = await PermissionService.requestMicrophone()
+        microphoneGranted = microphoneAllowed
+        if microphoneAllowed {
+            publisher.attachMicrophone()
+            publisher.setMuted(muted)
+        } else if cameraAllowed {
+            statusMessage = "预览可看，但麦克风未授权，推流不会带声音。"
+        }
+    }
+
+    /// 进入页面时若相机权限已授予，直接起预览，不弹窗。
+    func autoStartPreviewIfPossible() async {
+        guard !state.isActive else { return }
+        let cameraStatus = PermissionService.status(for: .video)
+        cameraGranted = cameraStatus == .authorized
+        let micStatus = PermissionService.status(for: .audio)
+        microphoneGranted = micStatus == .authorized
+        guard cameraStatus == .authorized else { return }
+        startCameraPreview()
+        if micStatus == .authorized {
+            publisher.attachMicrophone()
+            publisher.setMuted(muted)
+        }
+    }
+
+    /// 无人直播需要独占摄像头，先让出采集。
+    func suspendPreview() {
+        publisher.detachCaptureDevices()
+    }
+
+    private func startCameraPreview() {
         publisher.applyEncoding(encoding)
         publisher.updateOrientation(orientation)
         publisher.attachCamera(position: cameraPosition, mirrored: mirrored)
-        publisher.attachMicrophone()
-        publisher.setMuted(muted)
         publisher.ensurePreviewRunning()
         statusMessage = "相机预览已启用；尚未连接服务器。"
     }
 
+    var attachedCameraName: String {
+        publisher.attachedCameraName ?? "未挂载"
+    }
+
+    var permissionSummary: String {
+        "相机：\(PermissionService.describe(.video)) · 麦克风：\(PermissionService.describe(.audio))"
+    }
+
     func start(target: RTMPTarget) async {
         guard !state.isActive else { return }
-        if !cameraGranted || !microphoneGranted {
+        if !cameraGranted {
             await preparePreview()
         }
-        guard cameraGranted, microphoneGranted else { return }
+        guard cameraGranted else { return }
         lastError = nil
         publisher.attachCamera(position: cameraPosition, mirrored: mirrored)
-        publisher.attachMicrophone()
-        publisher.setMuted(muted)
+        if microphoneGranted {
+            publisher.attachMicrophone()
+        } else {
+            publisher.setMuted(true)
+        }
+        publisher.setMuted(muted || !microphoneGranted)
         publisher.ensurePreviewRunning()
         publisher.start(target: target, encoding: encoding, autoReconnect: autoReconnect)
     }
@@ -206,12 +251,10 @@ final class LiveViewModel: ObservableObject {
     }
 
     func leaveView() {
-        if !state.isActive {
-            publisher.detachCaptureDevices()
-            cameraGranted = false
-            microphoneGranted = false
+        guard !state.isActive else { return }
+        if torchEnabled {
             torchEnabled = false
-            statusMessage = "未推流。启用预览不会连接服务器。"
+            publisher.setTorch(false)
         }
     }
 

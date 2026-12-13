@@ -117,6 +117,8 @@ final class AppState: ObservableObject {
             return
         }
         do {
+            // 无人直播要独占摄像头，先让出正常直播的采集，避免两路抢相机导致黑屏。
+            live.suspendPreview()
             try await unattended.start(
                 target: rtmpTarget(),
                 encoding: live.encoding,
@@ -126,6 +128,7 @@ final class AppState: ObservableObject {
             )
         } catch {
             globalAlert = error.localizedDescription
+            await live.autoStartPreviewIfPossible()
         }
     }
 

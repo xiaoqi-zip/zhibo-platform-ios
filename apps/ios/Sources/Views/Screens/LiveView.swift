@@ -13,6 +13,7 @@ struct LiveView: View {
                 preview
                 statusCard
                 cameraCard
+                diagnosticsCard
                 appearanceCard
                 proCard
                 recordingCard
@@ -28,11 +29,34 @@ struct LiveView: View {
             live.updateOrientation(UIDevice.current.orientation)
         }
         .onDisappear { live.leaveView() }
+        .task { await live.autoStartPreviewIfPossible() }
+    }
+
+    private var diagnosticsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeading(title: "预览诊断", subtitle: "预览不出画面时先看这里")
+            LabeledContent("权限", value: live.permissionSummary)
+            LabeledContent("相机设备", value: live.attachedCameraName)
+            LabeledContent("推流状态", value: live.state.title)
+            HStack(spacing: 10) {
+                Button("重新挂载相机") {
+                    Task { await live.preparePreview() }
+                }
+                .buttonStyle(.bordered)
+                Button("打开系统设置") {
+                    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                    UIApplication.shared.open(url)
+                }
+                .buttonStyle(.bordered)
+            }
+            .font(.caption)
+        }
+        .businessCard()
     }
 
     private var preview: some View {
         ZStack {
-            HKViewRepresentable(stream: live.publisher.stream, orientation: live.orientation, onTap: { point in
+            CameraPreviewRepresentable(session: live.publisher.previewSession, orientation: live.orientation, onTap: { point in
                 live.focus(at: point)
             })
                 .background(.black)

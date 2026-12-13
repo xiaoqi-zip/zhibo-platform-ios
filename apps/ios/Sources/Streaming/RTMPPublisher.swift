@@ -164,6 +164,14 @@ final class RTMPPublisher: NSObject {
         connection.connected ? connection.totalBytesOut : 0
     }
 
+    /// 采集会话，供原生预览层直接绑定。
+    var previewSession: AVCaptureSession {
+        stream.mixer.session
+    }
+
+    /// 当前已挂载的相机名称，用于界面诊断。
+    private(set) var attachedCameraName: String?
+
     /// 显式启动采集管线，确保预览能拿到帧。
     func ensurePreviewRunning() {
         stream.mixer.startRunning()
@@ -194,9 +202,19 @@ final class RTMPPublisher: NSObject {
 
     func attachCamera(position: AVCaptureDevice.Position, mirrored: Bool) {
         stream.videoCapture(for: 0)?.isVideoMirrored = mirrored
+        // 优先广角，失败时按常见机型能力逐级回退，避免个别机型返回 nil 导致预览全黑。
         let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
+            ?? AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: position)
+            ?? AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: position)
+            ?? AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.builtInWideAngleCamera, .builtInDualCamera, .builtInDualWideCamera, .builtInTripleCamera],
+                mediaType: .video,
+                position: position
+            ).devices.first
         currentCamera = device
+        attachedCameraName = device?.localizedName ?? "未找到可用相机"
         stream.attachCamera(device) { [weak self] error in
+            guard let error else { return }
             self?.onFatalError?("相机接入失败：\(error.localizedDescription)")
         }
     }
