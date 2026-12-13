@@ -47,6 +47,7 @@ final class AppState: ObservableObject {
     let unattended = UnattendedViewModel()
     let playlist = PlaylistStore()
     let computer = ComputerViewModel()
+    let targetStore = RTMPTargetStore.shared
     private let backendSocket = WebSocketClient()
     private var backendReconnectTask: Task<Void, Never>?
     private var backendReconnectAttempt = 0
@@ -83,6 +84,12 @@ final class AppState: ObservableObject {
 
     func rtmpTarget() throws -> RTMPTarget {
         try RTMPTargetParser.validate(server: rtmpServer, streamKey: streamKey)
+    }
+
+    /// 把某个已保存目标设为当前推流目标（填入地址与密钥）。
+    func applySavedTarget(_ target: SavedRTMPTarget) {
+        rtmpServer = target.server
+        streamKey = targetStore.streamKey(for: target.id) ?? ""
     }
 
     func backendConfiguration() throws -> BackendConfiguration {

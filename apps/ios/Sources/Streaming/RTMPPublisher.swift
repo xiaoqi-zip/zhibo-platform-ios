@@ -29,6 +29,8 @@ enum RTMPState: String {
 }
 
 enum VideoResolution: String, Codable, CaseIterable, Identifiable {
+    case sd360
+    case sd480
     case sd540
     case hd720
     case hd1080
@@ -37,6 +39,8 @@ enum VideoResolution: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .sd360: return "360p"
+        case .sd480: return "480p"
         case .sd540: return "540p"
         case .hd720: return "720p"
         case .hd1080: return "1080p"
@@ -45,6 +49,8 @@ enum VideoResolution: String, Codable, CaseIterable, Identifiable {
 
     var defaultBitrateKbps: Int {
         switch self {
+        case .sd360: return 800
+        case .sd480: return 1_200
         case .sd540: return 1_500
         case .hd720: return 2_500
         case .hd1080: return 4_500
@@ -55,6 +61,12 @@ enum VideoResolution: String, Codable, CaseIterable, Identifiable {
         let longSide: CGFloat
         let shortSide: CGFloat
         switch self {
+        case .sd360:
+            longSide = 640
+            shortSide = 360
+        case .sd480:
+            longSide = 854
+            shortSide = 480
         case .sd540:
             longSide = 960
             shortSide = 540
@@ -71,10 +83,110 @@ enum VideoResolution: String, Codable, CaseIterable, Identifiable {
     }
 
     var sessionPreset: AVCaptureSession.Preset {
-        // 540p 用 720p 采集再缩放到 960x540，避免部分机型不支持低分辨率预设。
+        // 低分辨率用 720p 采集再缩放，避免部分机型不支持低分辨率预设。
         switch self {
-        case .sd540, .hd720: return .hd1280x720
+        case .sd360, .sd480, .sd540, .hd720: return .hd1280x720
         case .hd1080: return .hd1920x1080
+        }
+    }
+}
+
+/// 视频码率控制模式。HaishinKit 仅支持平均码率(ABR)与固定码率(CBR)，VBR 不开放。
+enum VideoBitrateMode: String, CaseIterable, Identifiable {
+    case abr
+    case cbr
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .abr: return "ABR 平均码率"
+        case .cbr: return "CBR 固定码率"
+        }
+    }
+
+    var hkValue: VideoCodecSettings.BitRateMode {
+        switch self {
+        case .abr: return .average
+        case .cbr: return .constant
+        }
+    }
+}
+
+/// H.264 编码 Profile。Baseline 兼容最好但不支持 B 帧；High 压缩率最高。
+enum VideoProfile: String, CaseIterable, Identifiable {
+    case baseline
+    case main
+    case high
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .baseline: return "Baseline 兼容"
+        case .main: return "Main 均衡"
+        case .high: return "High 高效"
+        }
+    }
+
+    var profileLevel: String {
+        switch self {
+        case .baseline: return kVTProfileLevel_H264_Baseline_AutoLevel as String
+        case .main: return kVTProfileLevel_H264_Main_AutoLevel as String
+        case .high: return kVTProfileLevel_H264_High_AutoLevel as String
+        }
+    }
+
+    /// Baseline 不允许 B 帧，需强制关闭。
+    var supportsBFrame: Bool {
+        self != .baseline
+    }
+}
+
+/// 编码缩放模式：裁剪铺满 / 留黑边完整 / 拉伸。
+enum VideoScalingMode: String, CaseIterable, Identifiable {
+    case trim
+    case letterbox
+    case normal
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .trim: return "裁剪铺满"
+        case .letterbox: return "留黑边完整"
+        case .normal: return "拉伸适应"
+        }
+    }
+
+    var hkValue: VideoCodecSettings.ScalingMode {
+        switch self {
+        case .trim: return .trim
+        case .letterbox: return .letterbox
+        case .normal: return .normal
+        }
+    }
+}
+
+/// 音频输出声道。单声道省码率，立体声听感好。
+enum AudioChannels: Int, CaseIterable, Identifiable {
+    case mono = 1
+    case stereo = 2
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .mono: return "单声道"
+        case .stereo: return "立体声"
+        }
+    }
+
+    /// HaishinKit 用 outputChannelsMap 描述输出到输入的声道映射。
+    var outputChannelsMap: [Int: Int] {
+        switch self {
+        case .mono: return [0: 0]
+        case .stereo: return [0: 0, 1: 1]
         }
     }
 }
@@ -91,8 +203,10 @@ struct CameraDiagnostics: Equatable {
     var previewLink = "未知"
 
     var summaryText: String {
-        """
-        App: 栖息智播 1.4
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return """
+        App: 栖息智播 \(version) (\(build))
         权限相机: \(PermissionService.describe(.video))
         权限麦克风: \(PermissionService.describe(.audio))
         相机设备: \(cameraName)
@@ -141,11 +255,53 @@ enum FilterPreset: String, CaseIterable, Identifiable {
     }
 }
 
+/// 断线重连策略。
+struct ReconnectPolicy: Equatable {
+    enum BackoffMode: String, CaseIterable, Identifiable {
+        case fixed
+        case linear
+        case exponential
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .fixed: return "固定间隔"
+            case .linear: return "线性递增"
+            case .exponential: return "指数退避"
+            }
+        }
+    }
+
+    var enabled = true
+    var maxAttempts = 5
+    var backoff: BackoffMode = .exponential
+    /// 基础延迟（秒），退避策略以此为基数计算。
+    var baseDelay = 2.0
+
+    func delay(forAttempt attempt: Int) -> TimeInterval {
+        let n = max(1, attempt)
+        switch backoff {
+        case .fixed: return baseDelay
+        case .linear: return min(baseDelay * Double(n), 30)
+        case .exponential: return min(pow(2.0, Double(n - 1)) * baseDelay * 0.5 + baseDelay * 0.5, 30)
+        }
+    }
+}
+
 struct StreamEncodingConfiguration: Equatable {
     var resolution: VideoResolution = .hd720
     var framesPerSecond: Int = 30
     var videoBitrateKbps: Int = 2_500
+    var videoBitrateMode: VideoBitrateMode = .abr
+    var profile: VideoProfile = .high
+    /// 关键帧间隔（秒）。
+    var keyFrameIntervalSeconds: Int32 = 2
+    /// 是否允许 B 帧（重排）。Baseline profile 下会被强制关闭。
+    var allowBFrame = false
+    var scalingMode: VideoScalingMode = .trim
     var audioBitrateKbps: Int = 128
+    var audioChannels: AudioChannels = .stereo
 }
 
 final class RTMPPublisher: NSObject {
@@ -165,10 +321,9 @@ final class RTMPPublisher: NSObject {
 
     private var target: RTMPTarget?
     private var encoding = StreamEncodingConfiguration()
-    private var shouldReconnect = true
     private var isManuallyStopped = true
     private var retryAttempt = 0
-    private let maximumRetryAttempt = 5
+    var reconnectPolicy = ReconnectPolicy()
     private var reconnectWorkItem: DispatchWorkItem?
     private var isLandscape = false
 
@@ -199,7 +354,7 @@ final class RTMPPublisher: NSObject {
         reconnectWorkItem?.cancel()
         reconnectWorkItem = nil
         self.target = target
-        self.shouldReconnect = autoReconnect
+        reconnectPolicy.enabled = autoReconnect
         self.retryAttempt = 0
         self.isManuallyStopped = false
         applyEncoding(encoding)
@@ -211,7 +366,7 @@ final class RTMPPublisher: NSObject {
 
     func stop() {
         isManuallyStopped = true
-        shouldReconnect = false
+        reconnectPolicy.enabled = false
         reconnectWorkItem?.cancel()
         reconnectWorkItem = nil
         connection.close()
@@ -325,15 +480,20 @@ final class RTMPPublisher: NSObject {
         self.encoding = encoding
         stream.sessionPreset = encoding.resolution.sessionPreset
         stream.frameRate = Float64(encoding.framesPerSecond)
-        stream.audioSettings = AudioCodecSettings(bitRate: encoding.audioBitrateKbps * 1_000)
+        stream.audioSettings = AudioCodecSettings(
+            bitRate: encoding.audioBitrateKbps * 1_000,
+            outputChannelsMap: encoding.audioChannels.outputChannelsMap
+        )
+        // Baseline profile 不允许 B 帧，这里强制关闭，避免编码器收到非法配置。
+        let allowBFrame = encoding.profile.supportsBFrame && encoding.allowBFrame
         stream.videoSettings = VideoCodecSettings(
             videoSize: encoding.resolution.size(isLandscape: isLandscape),
-            profileLevel: kVTProfileLevel_H264_High_AutoLevel as String,
+            profileLevel: encoding.profile.profileLevel,
             bitRate: UInt32(encoding.videoBitrateKbps * 1_000),
-            maxKeyFrameIntervalDuration: 2,
-            scalingMode: .trim,
-            bitRateMode: .average,
-            allowFrameReordering: false,
+            maxKeyFrameIntervalDuration: encoding.keyFrameIntervalSeconds,
+            scalingMode: encoding.scalingMode.hkValue,
+            bitRateMode: encoding.videoBitrateMode.hkValue,
+            allowFrameReordering: allowBFrame,
             isHardwareEncoderEnabled: true
         )
     }
@@ -500,15 +660,15 @@ final class RTMPPublisher: NSObject {
             emit(.idle, "已停止推流。")
             return
         }
-        guard shouldReconnect, retryAttempt < maximumRetryAttempt else {
+        guard reconnectPolicy.enabled, retryAttempt < reconnectPolicy.maxAttempts else {
             emit(.error, "推流已停止：\(reason)")
             onFatalError?("推流连接失败：\(reason)")
             return
         }
         guard reconnectWorkItem == nil, let target else { return }
         retryAttempt += 1
-        let delay = min(pow(2.0, Double(retryAttempt - 1)), 15.0)
-        emit(.reconnecting, "第 \(retryAttempt)/\(maximumRetryAttempt) 次重连，\(Int(delay)) 秒后尝试。\(reason)")
+        let delay = reconnectPolicy.delay(forAttempt: retryAttempt)
+        emit(.reconnecting, "第 \(retryAttempt)/\(reconnectPolicy.maxAttempts) 次重连，\(Int(delay)) 秒后尝试（\(reconnectPolicy.backoff.title)）。\(reason)")
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.isManuallyStopped else { return }
             self.reconnectWorkItem = nil

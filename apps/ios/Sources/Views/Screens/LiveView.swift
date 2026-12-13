@@ -6,6 +6,10 @@ struct LiveView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var live: LiveViewModel
     @EnvironmentObject private var unattended: UnattendedViewModel
+    @State private var showTargetsSheet = false
+    @State private var probeText: String?
+    @State private var probeSuccess = false
+    @State private var probing = false
 
     var body: some View {
         ScrollView {
@@ -273,30 +277,77 @@ struct LiveView: View {
             }
             .pickerStyle(.segmented)
             Picker("帧率", selection: $live.framesPerSecond) {
-                Text("15 FPS").tag(15)
-                Text("24 FPS").tag(24)
-                Text("30 FPS").tag(30)
-                Text("60 FPS").tag(60)
+                ForEach(LiveViewModel.frameRateOptions, id: \.self) { Text("\($0) FPS").tag($0) }
             }
-            .pickerStyle(.segmented)
-            Stepper("视频码率：\(live.videoBitrateKbps) kbps", value: $live.videoBitrateKbps, in: 500...12_000, step: 500)
+            .pickerStyle(.menu)
+            Stepper("视频码率：\(live.videoBitrateKbps) kbps", value: $live.videoBitrateKbps, in: 500...20_000, step: 500)
             HStack(spacing: 8) {
-                Button("标准 2M") { live.videoBitrateKbps = 2_000 }
+                Button("标清 1.5M") { live.videoBitrateKbps = 1_500 }
+                Button("标准 2.5M") { live.videoBitrateKbps = 2_500 }
                 Button("高清 3.5M") { live.videoBitrateKbps = 3_500 }
                 Button("超清 6M") { live.videoBitrateKbps = 6_000 }
             }
             .buttonStyle(.bordered)
             .font(.caption)
-            Text("音频：AAC 128 kbps；关键帧间隔：2 秒")
-                .font(.caption).foregroundStyle(AppTheme.muted)
-            Toggle("网络异常时自动重连（最多 5 次）", isOn: $live.autoReconnect)
+            Divider()
+            HStack {
+                Text("码率模式").font(.caption)
+                Spacer()
+                Picker("", selection: $live.videoBitrateMode) {
+                    ForEach(VideoBitrateMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 200)
+            }
+            Picker("编码 Profile", selection: $live.profile) {
+                ForEach(VideoProfile.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Stepper("关键帧间隔：\(live.keyFrameIntervalSeconds) 秒", value: $live.keyFrameIntervalSeconds, in: 1...10, step: 1)
+            Toggle("允许 B 帧（提升压缩率，Baseline 不可用）", isOn: $live.allowBFrame)
+                .disabled(!live.profile.supportsBFrame)
+            Picker("缩放模式", selection: $live.scalingMode) {
+                ForEach(VideoScalingMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            Divider()
+            Picker("音频码率", selection: $live.audioBitrateKbps) {
+                ForEach([64, 96, 128, 160, 192, 256, 320], id: \.self) { Text("\($0) kbps").tag($0) }
+            }
+            .pickerStyle(.menu)
+            Picker("音频声道", selection: $live.audioChannels) {
+                ForEach(AudioChannels.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Divider()
+            Toggle("网络异常自动重连", isOn: $live.autoReconnect)
+            if live.autoReconnect {
+                Stepper("最多重连 \(live.reconnectMaxAttempts) 次", value: $live.reconnectMaxAttempts, in: 1...20, step: 1)
+                Picker("退避策略", selection: $live.reconnectBackoff) {
+                    ForEach(ReconnectPolicy.BackoffMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
         }
         .businessCard()
     }
 
     private var targetCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeading(title: "RTMP 目标", subtitle: "服务器地址与 Stream Key 分开填写；密钥保存在 Keychain")
+            SectionHeading(title: "RTMP 目标", subtitle: "可保存多个平台目标一键切换；密钥保存在 Keychain")
+            if !appState.targetStore.targets.isEmpty {
+                Menu {
+                    ForEach(appState.targetStore.targets) { target in
+                        Button { appState.applySavedTarget(target) } label: {
+                            Label("\(target.name)（\(target.group)）", systemImage: "dot.radiowaves.left.and.right")
+                        }
+                    }
+                } label: {
+                    Label("从已保存目标切换", systemImage: "list.bullet.rectangle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
             TextField("RTMP 地址，例如 rtmp://host/live", text: $appState.rtmpServer)
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
@@ -306,11 +357,76 @@ struct LiveView: View {
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+            HStack(spacing: 8) {
+                Button { pasteFullAddress() } label: {
+                    Label("粘贴拆分", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.bordered)
+                Button { testCurrentConnectivity() } label: {
+                    Label(probing ? "测试中…" : "测试连通", systemImage: "waveform.path.ecg")
+                }
+                .buttonStyle(.bordered)
+                .disabled(probing)
+                Button { showTargetsSheet = true } label: {
+                    Label("管理目标", systemImage: "folder")
+                }
+                .buttonStyle(.bordered)
+            }
+            .font(.caption)
+            if let text = probeText {
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(probeSuccess ? .green : AppTheme.orange)
+            }
             if appState.rtmpServer.isEmpty || appState.streamKey.isEmpty {
                 Text("RTMP 未配置完整").font(.caption).foregroundStyle(AppTheme.orange)
             }
         }
         .businessCard()
+        .sheet(isPresented: $showTargetsSheet) {
+            RTMPTargetsSheet().environmentObject(appState)
+        }
+    }
+
+    /// 把剪贴板里的完整 RTMP 地址拆成 server + key 并填入当前目标。
+    private func pasteFullAddress() {
+        guard let text = UIPasteboard.general.string,
+              let parsed = try? RTMPTargetParser.split(text) else {
+            probeText = "剪贴板没有可识别的完整 RTMP 地址（需包含末尾 stream key）。"
+            probeSuccess = false
+            return
+        }
+        appState.rtmpServer = parsed.server
+        appState.streamKey = parsed.streamKey
+        probeText = "已拆分并填入地址与密钥。"
+        probeSuccess = true
+    }
+
+    /// 对当前 RTMP 地址做 TCP 握手测试，显示延迟。
+    private func testCurrentConnectivity() {
+        guard let endpoint = NetworkProbe.endpoint(from: appState.rtmpServer) else {
+            probeText = "RTMP 地址无效，无法解析主机与端口。"
+            probeSuccess = false
+            return
+        }
+        probing = true
+        probeText = nil
+        Task {
+            do {
+                let result = try await NetworkProbe.tcpPing(host: endpoint.host, port: endpoint.port)
+                await MainActor.run {
+                    probeText = "连接成功：\(result.host):\(result.port)，延迟约 \(result.latencyMs) ms"
+                    probeSuccess = true
+                    probing = false
+                }
+            } catch {
+                await MainActor.run {
+                    probeText = "连接失败：\(error.localizedDescription)"
+                    probeSuccess = false
+                    probing = false
+                }
+            }
+        }
     }
 
     private var controlCard: some View {

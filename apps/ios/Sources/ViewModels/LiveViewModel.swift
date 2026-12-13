@@ -6,6 +6,8 @@ import UIKit
 
 @MainActor
 final class LiveViewModel: ObservableObject {
+    /// 可选帧率档位，正常直播与无人直播共用。
+    static let frameRateOptions = [12, 15, 24, 25, 30, 48, 50, 60]
     @Published private(set) var state: RTMPState = .idle
     @Published private(set) var statusMessage = "未推流。启用预览不会连接服务器。"
     @Published private(set) var cameraGranted = false
@@ -70,6 +72,60 @@ final class LiveViewModel: ObservableObject {
             applyEncoding()
         }
     }
+    @Published var videoBitrateMode: VideoBitrateMode = .abr {
+        didSet {
+            UserDefaults.standard.set(videoBitrateMode.rawValue, forKey: Keys.bitrateMode)
+            applyEncoding()
+        }
+    }
+    @Published var profile: VideoProfile = .high {
+        didSet {
+            UserDefaults.standard.set(profile.rawValue, forKey: Keys.profile)
+            // Baseline 不支持 B 帧，切换后强制关闭，避免编码器报错。
+            if !profile.supportsBFrame, allowBFrame { allowBFrame = false }
+            applyEncoding()
+        }
+    }
+    @Published var keyFrameIntervalSeconds = 2 {
+        didSet {
+            UserDefaults.standard.set(keyFrameIntervalSeconds, forKey: Keys.keyFrame)
+            applyEncoding()
+        }
+    }
+    @Published var allowBFrame = false {
+        didSet {
+            UserDefaults.standard.set(allowBFrame, forKey: Keys.bFrame)
+            applyEncoding()
+        }
+    }
+    @Published var scalingMode: VideoScalingMode = .trim {
+        didSet {
+            UserDefaults.standard.set(scalingMode.rawValue, forKey: Keys.scaling)
+            applyEncoding()
+        }
+    }
+    @Published var audioBitrateKbps = 128 {
+        didSet {
+            UserDefaults.standard.set(audioBitrateKbps, forKey: Keys.audioBitrate)
+            applyEncoding()
+        }
+    }
+    @Published var audioChannels: AudioChannels = .stereo {
+        didSet {
+            UserDefaults.standard.set(audioChannels.rawValue, forKey: Keys.audioChannels)
+            applyEncoding()
+        }
+    }
+    @Published var reconnectMaxAttempts = 5 {
+        didSet {
+            UserDefaults.standard.set(reconnectMaxAttempts, forKey: Keys.reconnectMax)
+        }
+    }
+    @Published var reconnectBackoff: ReconnectPolicy.BackoffMode = .exponential {
+        didSet {
+            UserDefaults.standard.set(reconnectBackoff.rawValue, forKey: Keys.reconnectBackoff)
+        }
+    }
     @Published var orientation: AVCaptureVideoOrientation = .portrait
     @Published var orientationLocked = false
     @Published var filterPreset: FilterPreset = .natural {
@@ -103,6 +159,15 @@ final class LiveViewModel: ObservableObject {
         static let resolution = "live.resolution"
         static let fps = "live.fps"
         static let bitrate = "live.bitrate"
+        static let bitrateMode = "live.bitrate-mode"
+        static let profile = "live.profile"
+        static let keyFrame = "live.keyframe-interval"
+        static let bFrame = "live.allow-b-frame"
+        static let scaling = "live.scaling-mode"
+        static let audioBitrate = "live.audio-bitrate"
+        static let audioChannels = "live.audio-channels"
+        static let reconnectMax = "live.reconnect-max"
+        static let reconnectBackoff = "live.reconnect-backoff"
         static let filter = "live.filter"
         static let keepAwake = "live.keep-awake"
         static let watermark = "live.watermark-text"
@@ -120,6 +185,34 @@ final class LiveViewModel: ObservableObject {
             videoBitrateKbps = defaults.integer(forKey: Keys.bitrate)
         } else {
             videoBitrateKbps = resolution.defaultBitrateKbps
+        }
+        if let value = defaults.string(forKey: Keys.bitrateMode), let saved = VideoBitrateMode(rawValue: value) {
+            videoBitrateMode = saved
+        }
+        // 先恢复 B 帧，再恢复 profile，确保切到 Baseline 时能把 B 帧强制关掉。
+        if defaults.object(forKey: Keys.bFrame) != nil {
+            allowBFrame = defaults.bool(forKey: Keys.bFrame)
+        }
+        if let value = defaults.string(forKey: Keys.profile), let saved = VideoProfile(rawValue: value) {
+            profile = saved
+        }
+        if defaults.object(forKey: Keys.keyFrame) != nil {
+            keyFrameIntervalSeconds = defaults.integer(forKey: Keys.keyFrame)
+        }
+        if let value = defaults.string(forKey: Keys.scaling), let saved = VideoScalingMode(rawValue: value) {
+            scalingMode = saved
+        }
+        if defaults.object(forKey: Keys.audioBitrate) != nil {
+            audioBitrateKbps = defaults.integer(forKey: Keys.audioBitrate)
+        }
+        if let value = defaults.string(forKey: Keys.audioChannels), let raw = Int(value), let saved = AudioChannels(rawValue: raw) {
+            audioChannels = saved
+        }
+        if defaults.object(forKey: Keys.reconnectMax) != nil {
+            reconnectMaxAttempts = defaults.integer(forKey: Keys.reconnectMax)
+        }
+        if let value = defaults.string(forKey: Keys.reconnectBackoff), let saved = ReconnectPolicy.BackoffMode(rawValue: value) {
+            reconnectBackoff = saved
         }
         publisher.onStateChange = { [weak self] state, message in
             Task { @MainActor in
@@ -150,7 +243,17 @@ final class LiveViewModel: ObservableObject {
         if let saved = defaults.string(forKey: Keys.watermark), !saved.isEmpty {
             watermarkText = saved
         }
+        syncReconnectPolicy()
         updateVideoAppearance()
+    }
+
+    /// 把界面上的重连策略同步到推流器，开播前调用一次确保最新。
+    private func syncReconnectPolicy() {
+        publisher.reconnectPolicy = ReconnectPolicy(
+            enabled: autoReconnect,
+            maxAttempts: max(1, reconnectMaxAttempts),
+            backoff: reconnectBackoff
+        )
     }
 
     var appearance: VideoAppearanceConfiguration {
@@ -168,7 +271,13 @@ final class LiveViewModel: ObservableObject {
             resolution: resolution,
             framesPerSecond: framesPerSecond,
             videoBitrateKbps: videoBitrateKbps,
-            audioBitrateKbps: 128
+            videoBitrateMode: videoBitrateMode,
+            profile: profile,
+            keyFrameIntervalSeconds: Int32(keyFrameIntervalSeconds),
+            allowBFrame: allowBFrame,
+            scalingMode: scalingMode,
+            audioBitrateKbps: audioBitrateKbps,
+            audioChannels: audioChannels
         )
     }
 
@@ -271,6 +380,7 @@ final class LiveViewModel: ObservableObject {
         }
         publisher.setMuted(muted || !microphoneGranted)
         publisher.ensurePreviewRunning()
+        syncReconnectPolicy()
         publisher.start(target: target, encoding: encoding, autoReconnect: autoReconnect)
     }
 
