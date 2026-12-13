@@ -173,7 +173,7 @@ final class CameraPreviewUIView: UIView {
             return
         }
 
-        let connection: AVCaptureConnection? = AVCaptureConnection(inputPorts: [port], videoPreviewLayer: previewLayer)
+        let connection: AVCaptureConnection? = AVCaptureConnection(inputPort: port, videoPreviewLayer: previewLayer)
         if let connection {
             session.beginConfiguration()
             if session.canAddConnection(connection) {
