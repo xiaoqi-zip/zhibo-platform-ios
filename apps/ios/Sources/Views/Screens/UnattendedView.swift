@@ -118,7 +118,11 @@ struct UnattendedView: View {
                         .font(.subheadline)
                 }
                 if unattended.isActive {
-                    Button(role: .destructive) { unattended.stop() } label: {
+                    Button(role: .destructive) {
+                        unattended.stop()
+                        // 无人直播退出后立即把摄像头交还给正常直播预览。
+                        Task { await appState.live.autoStartPreviewIfPossible() }
+                    } label: {
                         Label("停止素材与推流", systemImage: "stop.fill").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)

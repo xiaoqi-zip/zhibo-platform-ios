@@ -214,7 +214,6 @@ final class RTMPPublisher: NSObject {
         currentCamera = device
         attachedCameraName = device?.localizedName ?? "未找到可用相机"
         stream.attachCamera(device) { [weak self] error in
-            guard let error else { return }
             self?.onFatalError?("相机接入失败：\(error.localizedDescription)")
         }
     }

@@ -230,8 +230,6 @@ final class LiveViewModel: ObservableObject {
         publisher.attachCamera(position: cameraPosition, mirrored: mirrored)
         if microphoneGranted {
             publisher.attachMicrophone()
-        } else {
-            publisher.setMuted(true)
         }
         publisher.setMuted(muted || !microphoneGranted)
         publisher.ensurePreviewRunning()
