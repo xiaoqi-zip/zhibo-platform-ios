@@ -113,7 +113,9 @@ final class AppLogger {
     static func handleSignal(_ sig: Int32) {
         guard crashFd >= 0 else { return }
         let message = "===== 致命信号 \(sig) =====\n"
-        _ = message.withCString { write(crashFd, $0, strlen($0)) }
+        message.withCString { ptr in
+            _ = Darwin.write(crashFd, ptr, message.utf8.count)
+        }
     }
 
     /// 是否存在上次遗留的崩溃日志。
