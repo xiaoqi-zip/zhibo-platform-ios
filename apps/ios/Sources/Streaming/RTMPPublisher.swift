@@ -173,8 +173,13 @@ final class RTMPPublisher: NSObject {
     private(set) var attachedCameraName: String?
 
     /// 显式启动采集管线，确保预览能拿到帧。
+    /// 必须排到与 attachCamera 同一条 lockQueue 上：attachCamera 是异步挂载输入，
+    /// 若在输入加入前就 startRunning，会话会因“没有输入”启动失败且之后不会自动恢复。
     func ensurePreviewRunning() {
-        stream.mixer.startRunning()
+        let mixer = stream.mixer
+        stream.lockQueue.async {
+            mixer.startRunning()
+        }
     }
 
     func applyEncoding(_ encoding: StreamEncodingConfiguration) {
