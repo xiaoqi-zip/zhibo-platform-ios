@@ -181,7 +181,7 @@
   }
   .topbar h2 { margin: 0; font-size: 17px; letter-spacing: 0.2px; }
   .topbar .desc { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
-  .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .topbar-actions { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
   .switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); user-select: none; }
   .switch input { appearance: none; width: 34px; height: 19px; border-radius: 20px; background: rgba(148,163,184,0.25); position: relative; transition: background 0.18s; cursor: pointer; outline: none; }
   .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: transform 0.18s; }
@@ -258,7 +258,7 @@
   .badge.y { background: var(--warn-soft); color: #ffd58a; border-color: rgba(245, 184, 61, 0.28); }
   .badge.b { background: var(--accent-soft); color: #a9c8ff; border-color: rgba(79, 140, 255, 0.28); }
   .badge.n { background: rgba(148, 163, 184, 0.1); color: var(--muted); border-color: var(--border); }
-  .row-actions { display: flex; gap: 7px; }
+  .row-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 
   .avatar {
     width: 30px; height: 30px; border-radius: 50%;
@@ -346,6 +346,45 @@
   .skeleton { height: 13px; border-radius: 6px; background: linear-gradient(90deg, rgba(148,163,184,0.09), rgba(148,163,184,0.18), rgba(148,163,184,0.09)); background-size: 200% 100%; animation: sk 1.2s linear infinite; }
   @keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
+  /* 多套配色与横向 / 纵向导航 */
+  html[data-theme="light"] {
+    --bg: #f3f6fb; --bg-soft: #eaf0f8; --panel: #ffffff; --panel-2: #f8faff;
+    --border: rgba(42, 62, 90, 0.13); --border-strong: rgba(42, 62, 90, 0.25);
+    --text: #172235; --muted: #64748b; --accent: #316fea; --accent-soft: rgba(49, 111, 234, 0.1);
+    --shadow: 0 18px 45px rgba(42, 62, 90, 0.12);
+  }
+  html[data-theme="emerald"] {
+    --bg: #07120f; --bg-soft: #0b1a15; --panel: #0d1e18; --panel-2: #12281f;
+    --accent: #2dd4a5; --accent-soft: rgba(45, 212, 165, 0.13);
+  }
+  html[data-theme="violet"] {
+    --bg: #100b19; --bg-soft: #181024; --panel: #1b1328; --panel-2: #251a35;
+    --accent: #b083ff; --accent-soft: rgba(176, 131, 255, 0.14);
+  }
+  html[data-theme="light"] body { background: radial-gradient(1000px 500px at 10% -10%, rgba(49,111,234,.09), transparent 60%), var(--bg); }
+  html[data-theme="light"] .sidebar, html[data-theme="light"] .topbar { background: rgba(255,255,255,.82); }
+  html[data-theme="light"] .card, html[data-theme="light"] .panel, html[data-theme="light"] .modal, html[data-theme="light"] .auth-card { background: var(--panel); }
+  html[data-theme="light"] .input { background: rgba(243,246,251,.85); }
+  html[data-theme="light"] .btn:hover { background: #eaf0f8; }
+  html[data-theme="light"] thead th { background: #f3f6fb; color: var(--muted); }
+  html[data-theme="light"] .notice { color: #385170; }
+  html[data-theme="light"] .toast { background: #fff; }
+  html[data-layout="top"] .shell { display: block; }
+  html[data-layout="top"] .sidebar { position: static; width: 100%; height: auto; padding: 14px 24px; gap: 14px; border-right: 0; border-bottom: 1px solid var(--border); }
+  html[data-layout="top"] .nav { flex-direction: row; overflow-x: auto; }
+  html[data-layout="top"] .nav-label, html[data-layout="top"] .side-foot { display: none; }
+  html[data-layout="top"] .nav-item { width: auto; white-space: nowrap; }
+  .style-select { width: auto; min-width: 94px; padding: 7px 28px 7px 10px; font-size: 12px; }
+  .key-full { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .pair-code { font: 700 34px/1.2 "SF Mono", ui-monospace, monospace; letter-spacing: 10px; text-align: center; color: var(--accent); padding: 16px 0 8px; }
+  .qr-box { width: 260px; max-width: 100%; margin: 4px auto 16px; padding: 10px; border-radius: 14px; background: #fff; }
+  .qr-box svg { display: block; width: 100%; height: auto; }
+  .alert-button { position: relative; }
+  .alert-count { position: absolute; top: -7px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 12px; background: var(--danger); color: #fff; font-size: 10px; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--bg); }
+  .new-device { color: var(--success); }
+  .settings-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr); gap: 14px; }
+  .settings-grid .field { margin-bottom: 0; }
+
   @media (max-width: 860px) {
     .shell { grid-template-columns: 1fr; }
     .sidebar { position: static; height: auto; flex-direction: column; gap: 16px; padding: 16px; }
@@ -354,6 +393,9 @@
     .nav-item { white-space: nowrap; }
     .nav-badge { display: none; }
     .content, .topbar { padding-left: 16px; padding-right: 16px; }
+    .settings-grid { grid-template-columns: 1fr; }
+    .topbar { align-items: flex-start; flex-direction: column; }
+    .topbar-actions { margin-left: 0; justify-content: flex-start; }
   }
 </style>
 </head>
@@ -441,6 +483,14 @@
         <div class="desc" id="page-desc">授权、设备与账号的整体运行情况</div>
       </div>
       <div class="topbar-actions">
+        <select class="input style-select" id="theme-select" title="界面配色">
+          <option value="dark">深蓝</option><option value="light">浅色</option>
+          <option value="emerald">墨绿</option><option value="violet">暗紫</option>
+        </select>
+        <select class="input style-select" id="layout-select" title="导航布局">
+          <option value="side">纵向导航</option><option value="top">横向导航</option>
+        </select>
+        <button class="btn btn-sm alert-button" id="btn-alerts">新设备<span class="alert-count hidden" id="alert-count">0</span></button>
         <label class="switch"><input type="checkbox" id="auto-refresh" checked />自动刷新</label>
         <button class="btn btn-sm" id="btn-refresh">刷新</button>
         <button class="btn btn-sm" id="btn-logout">退出登录</button>
@@ -469,8 +519,14 @@
     loginLogs: [],
     auditLogs: [],
     system: null,
+    settings: null,
+    pairCodes: [],
+    knownDeviceIds: null,
+    alertDevices: [],
     autoRefresh: true,
-    loading: false
+    loading: false,
+    theme: localStorage.getItem("qixi_admin_theme") || "dark",
+    layout: localStorage.getItem("qixi_admin_layout") || "side"
   };
 
   var els = {
@@ -495,7 +551,7 @@
 
   var PAGE_META = {
     dashboard: ["概览", "授权、设备与账号的整体运行情况"],
-    licenses: ["授权密钥", "密钥只在本机生成，明文仅在创建时展示一次"],
+    licenses: ["授权密钥", "明文长期保存在本机，可随时复制、导出、扫码或生成短码"],
     devices: ["设备管理", "每台手机首次激活后自动登记，可封禁或解绑"],
     accounts: ["用户账号", "App 内注册的手机号 / 账号密码用户（微信、QQ 待接入）"],
     "login-logs": ["登录日志", "账号登录与注册记录，含失败原因"],
@@ -691,6 +747,101 @@
     }
   }, 15000);
 
+  /* ---------------- 外观与新设备提醒 ---------------- */
+
+  function applyPreferences() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    document.documentElement.setAttribute("data-layout", state.layout);
+    document.getElementById("theme-select").value = state.theme;
+    document.getElementById("layout-select").value = state.layout;
+  }
+
+  document.getElementById("theme-select").addEventListener("change", function () {
+    state.theme = this.value;
+    localStorage.setItem("qixi_admin_theme", state.theme);
+    applyPreferences();
+  });
+  document.getElementById("layout-select").addEventListener("change", function () {
+    state.layout = this.value;
+    localStorage.setItem("qixi_admin_layout", state.layout);
+    applyPreferences();
+  });
+
+  function renderAlertBadge() {
+    var badge = document.getElementById("alert-count");
+    badge.textContent = String(state.alertDevices.length);
+    badge.classList.toggle("hidden", state.alertDevices.length === 0);
+  }
+
+  function playNotificationSound() {
+    try {
+      var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      var context = new AudioContextClass();
+      var oscillator = context.createOscillator();
+      var gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(740, context.currentTime);
+      oscillator.frequency.setValueAtTime(980, context.currentTime + 0.13);
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.16, context.currentTime + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.38);
+      oscillator.connect(gain); gain.connect(context.destination);
+      oscillator.start(); oscillator.stop(context.currentTime + 0.4);
+      oscillator.onended = function () { context.close(); };
+    } catch (e) { /* 浏览器禁止自动播放时保留弹窗和红点 */ }
+  }
+
+  function deviceAlertModal(devices) {
+    var first = devices[0];
+    if (!first || els.modalRoot.innerHTML) return;
+    els.modalRoot.innerHTML =
+      '<div class="modal-mask"><div class="modal"><div class="modal-head"><h3 class="new-device">新手机已激活</h3><button class="close" data-alert-close>&times;</button></div>' +
+      '<div class="modal-body"><div class="notice">已自动放行，无需审核。设备现在开始发送心跳。</div>' +
+      '<dl class="kv" style="margin-top:18px"><dt>设备</dt><dd>' + escapeHtml(first.deviceModel) + '</dd>' +
+      '<dt>系统 / App</dt><dd>' + escapeHtml(first.osVersion + " / " + first.appVersion) + '</dd>' +
+      '<dt>首次激活</dt><dd>' + escapeHtml(fmtTime(first.firstSeenAt)) + '</dd>' +
+      '<dt>设备标识</dt><dd class="mono" style="word-break:break-all">' + escapeHtml(first.deviceId) + '</dd></dl>' +
+      (devices.length > 1 ? '<div class="notice" style="margin-top:14px">同时还有 ' + (devices.length - 1) + ' 台新设备激活，请查看右上角「新设备」。</div>' : '') +
+      '<div class="modal-foot"><button class="btn" id="alert-view-devices">查看设备</button><button class="btn btn-primary" data-alert-close>知道了</button></div></div></div></div>';
+    Array.prototype.forEach.call(els.modalRoot.querySelectorAll("[data-alert-close]"), function (btn) { btn.addEventListener("click", closeModal); });
+    document.getElementById("alert-view-devices").addEventListener("click", function () { closeModal(); switchView("devices"); });
+  }
+
+  function applyDevices(items) {
+    var fresh = items || [];
+    if (state.knownDeviceIds !== null) {
+      var added = fresh.filter(function (device) { return !state.knownDeviceIds[device.id]; });
+      if (added.length) {
+        state.alertDevices = added.concat(state.alertDevices).slice(0, 30);
+        renderAlertBadge();
+        playNotificationSound();
+        deviceAlertModal(added);
+      }
+    }
+    state.knownDeviceIds = {};
+    fresh.forEach(function (device) { state.knownDeviceIds[device.id] = true; });
+    state.devices = fresh;
+  }
+
+  document.getElementById("btn-alerts").addEventListener("click", function () {
+    if (!state.alertDevices.length) { toast("暂无新激活设备"); return; }
+    var devices = state.alertDevices.slice();
+    state.alertDevices = [];
+    renderAlertBadge();
+    closeModal();
+    deviceAlertModal(devices);
+  });
+
+  setInterval(function () {
+    if (!state.token || document.hidden) return;
+    api("/api/admin/devices").then(function (data) {
+      applyDevices(data.items);
+      updateBadges();
+      if (state.view === "devices" || state.view === "dashboard") render();
+    }).catch(function (err) { handleAuthFailure(err); });
+  }, 5000);
+
   /* ---------------- 数据加载 ---------------- */
 
   function loadView(view, manual) {
@@ -701,7 +852,7 @@
     } else if (view === "licenses") {
       tasks.push(api("/api/admin/licenses").then(function (data) { state.licenses = data.items; }));
     } else if (view === "devices") {
-      tasks.push(api("/api/admin/devices").then(function (data) { state.devices = data.items; }));
+      tasks.push(api("/api/admin/devices").then(function (data) { applyDevices(data.items); }));
     } else if (view === "accounts") {
       tasks.push(api("/api/admin/accounts").then(function (data) { state.accounts = data.items; }));
     } else if (view === "login-logs") {
@@ -710,10 +861,12 @@
       tasks.push(api("/api/admin/audit-logs?limit=200").then(function (data) { state.auditLogs = data.items; }));
     } else if (view === "system") {
       tasks.push(api("/api/admin/system").then(function (data) { state.system = data; }));
+      tasks.push(api("/api/admin/activation-settings").then(function (data) { state.settings = data; }));
+      tasks.push(api("/api/admin/pairing-codes").then(function (data) { state.pairCodes = data.items; }));
     }
     if (view === "dashboard") {
       tasks.push(api("/api/admin/accounts").then(function (data) { state.accounts = data.items; }));
-      tasks.push(api("/api/admin/devices").then(function (data) { state.devices = data.items; }));
+      tasks.push(api("/api/admin/devices").then(function (data) { applyDevices(data.items); }));
     }
     return Promise.all(tasks).then(function () {
       updateBadges();
@@ -791,37 +944,35 @@
 
   function renderLicenses() {
     var rows = state.licenses.map(function (l) {
-      var status = l.status === "active"
-        ? '<span class="badge g">有效</span>'
-        : '<span class="badge r">已停用</span>';
-      var expired = l.expiresAt && l.expiresAt < Date.now()
-        ? ' <span class="badge y">已到期</span>' : '';
+      var status = l.status === "active" ? '<span class="badge g">有效</span>' : '<span class="badge r">已停用</span>';
+      var expired = l.expiresAt && l.expiresAt < Date.now() ? ' <span class="badge y">已到期</span>' : '';
+      var plain = l.plainKey || l.maskedKey;
+      var isMaster = l.id === "master";
       return '<tr>' +
-        '<td><span class="mono">' + escapeHtml(l.maskedKey) + '</span><span class="sub">创建于 ' + escapeHtml(fmtTime(l.createdAt)) + '</span></td>' +
-        '<td>' + escapeHtml(l.plan) + '</td>' +
-        '<td>' + l.activeDeviceCount + ' / ' + l.maxDevices + '</td>' +
+        '<td><span class="mono key-full" title="' + escapeHtml(plain) + '">' + escapeHtml(plain) + '</span>' +
+          '<span class="sub">' + (l.plainKey ? "完整明文 · " : "旧版密钥无明文 · ") + escapeHtml(fmtTime(l.createdAt)) + '</span></td>' +
+        '<td>' + escapeHtml(l.plan) + (isMaster ? '<span class="sub">万能密码自动创建</span>' : '') + '</td>' +
+        '<td>' + l.activeDeviceCount + ' / ' + (isMaster ? '不限' : l.maxDevices) + '</td>' +
         '<td>' + escapeHtml(fmtDate(l.expiresAt)) + expired + '</td>' +
         '<td>' + status + '</td>' +
         '<td>' + (l.note ? escapeHtml(l.note) : '<span class="muted">—</span>') + '</td>' +
         '<td><div class="row-actions">' +
-          (l.status === "active"
-            ? '<button class="btn btn-sm btn-danger" data-act="license-disable" data-id="' + l.id + '">停用</button>'
-            : '<button class="btn btn-sm btn-ok" data-act="license-enable" data-id="' + l.id + '">恢复</button>') +
-          '<button class="btn btn-sm" data-act="license-renew" data-id="' + l.id + '">续期</button>' +
+          (l.plainKey ? '<button class="btn btn-sm" data-act="license-copy" data-id="' + l.id + '">复制</button>' +
+            '<button class="btn btn-sm" data-act="license-qr" data-id="' + l.id + '">二维码</button>' +
+            '<button class="btn btn-sm" data-act="license-pair" data-id="' + l.id + '">6位短码</button>' : '') +
+          (l.status === "active" ? '<button class="btn btn-sm btn-danger" data-act="license-disable" data-id="' + l.id + '">停用</button>' : '<button class="btn btn-sm btn-ok" data-act="license-enable" data-id="' + l.id + '">恢复</button>') +
+          (isMaster ? '' : '<button class="btn btn-sm" data-act="license-renew" data-id="' + l.id + '">续期</button>') +
           '<button class="btn btn-sm" data-act="license-delete" data-id="' + l.id + '">删除</button>' +
-        '</div></td>' +
-      '</tr>';
+        '</div></td></tr>';
     }).join("");
 
     els.content.innerHTML =
-      '<div class="panel">' +
-        '<div class="panel-head"><h3>授权密钥</h3><span class="hint">共 ' + state.licenses.length + ' 个</span>' +
-        '<span class="spacer"></span><button class="btn btn-sm btn-ok" data-act="license-create">生成新密钥</button></div>' +
+      '<div class="notice">新密钥的完整明文会保存在本机数据库，随时可复制。二维码包含服务器地址和密钥；短码 5 分钟内有效、激活一台设备后自动作废。</div>' +
+      '<div class="panel"><div class="panel-head"><h3>授权密钥</h3><span class="hint">共 ' + state.licenses.length + ' 个</span><span class="spacer"></span>' +
+        '<button class="btn btn-sm" data-act="license-export">导出 CSV</button> <button class="btn btn-sm btn-ok" data-act="license-create">生成新密钥</button></div>' +
         '<div class="panel-body tight"><div class="table-wrap"><table>' +
-        '<thead><tr><th>密钥</th><th>套餐</th><th>设备</th><th>到期</th><th>状态</th><th>备注</th><th>操作</th></tr></thead>' +
-        '<tbody>' + (rows || '<tr><td colspan="7"><div class="empty"><b>还没有密钥</b>点右上角「生成新密钥」，把密钥发给用户即可</div></td></tr>') + '</tbody>' +
-        '</table></div></div>' +
-      '</div>';
+        '<thead><tr><th>完整密钥</th><th>套餐</th><th>设备</th><th>到期</th><th>状态</th><th>备注</th><th>操作</th></tr></thead>' +
+        '<tbody>' + (rows || '<tr><td colspan="7"><div class="empty"><b>还没有密钥</b>点右上角「生成新密钥」，可扫码、短码或复制给用户</div></td></tr>') + '</tbody></table></div></div></div>';
   }
 
   function renderDevices() {
@@ -929,33 +1080,32 @@
 
   function renderSystem() {
     var s = state.system;
-    if (!s) {
+    if (!s || !state.settings) {
       els.content.innerHTML = '<div class="panel"><div class="panel-body"><div class="skeleton" style="width:50%"></div></div></div>';
       return;
     }
     var integrationRow = function (name, available, notice) {
-      return '<tr><td>' + escapeHtml(name) + '</td><td>' +
-        (available ? '<span class="badge g">已接通</span>' : '<span class="badge y">待接入</span>') +
-        '</td><td style="white-space:normal" class="muted">' + escapeHtml(notice) + '</td></tr>';
+      return '<tr><td>' + escapeHtml(name) + '</td><td>' + (available ? '<span class="badge g">已接通</span>' : '<span class="badge y">待接入</span>') + '</td><td style="white-space:normal" class="muted">' + escapeHtml(notice) + '</td></tr>';
     };
+    var pairRows = state.pairCodes.slice(0, 10).map(function (p) {
+      var pairStatus = p.usedAt ? '<span class="badge n">已使用</span>' : (p.expiresAt < Date.now() ? '<span class="badge y">已过期</span>' : '<span class="badge g">可使用</span>');
+      return '<tr><td class="mono">' + escapeHtml(p.code) + '</td><td class="mono">' + escapeHtml(p.maskedKey) + '</td><td>' + pairStatus + '</td><td>' + escapeHtml(fmtTime(p.expiresAt)) + '</td></tr>';
+    }).join("");
     els.content.innerHTML =
-      '<div class="panel"><div class="panel-head"><h3>服务信息</h3></div><div class="panel-body">' +
-        '<dl class="kv">' +
-          '<dt>后台账号</dt><dd>' + escapeHtml(s.admin) + '</dd>' +
-          '<dt>服务版本</dt><dd>' + escapeHtml(s.version) + '（Node ' + escapeHtml(s.node) + '）</dd>' +
-          '<dt>已运行</dt><dd>' + Math.floor(s.uptimeSeconds / 60) + ' 分钟</dd>' +
-          '<dt>访问范围</dt><dd>' + escapeHtml(s.localIpNotice) + '</dd>' +
-          '<dt>数据存储</dt><dd>本机 SQLite 数据库（server/data）</dd>' +
-        '</dl>' +
+      '<div class="panel"><div class="panel-head"><h3>激活与跨网络设置</h3><span class="hint">保存后立即生效，不用重新编译 App</span></div><div class="panel-body">' +
+        '<div class="settings-grid"><div class="field"><label>手机访问的服务器地址</label><input class="input mono" id="setting-public-url" value="' + escapeHtml(state.settings.publicUrl) + '" placeholder="http://192.168.1.109:8787 或 https://xxx.cpolar.cn" /></div>' +
+        '<div class="field"><label>管理员万能密码（只保存在电脑，不写进 IPA）</label><input class="input mono" id="setting-master-key" value="' + escapeHtml(state.settings.masterKey) + '" minlength="6" maxlength="64" /></div></div>' +
+        '<div class="notice warn" style="margin-top:14px">同一 Wi-Fi 填电脑局域网地址；不同网络需填内网穿透的 HTTPS 地址。万能密码可激活任意设备，请只自己使用，泄露后请立即在这里更换。</div>' +
+        '<div class="modal-foot"><button class="btn btn-primary" data-act="settings-save">保存激活设置</button></div>' +
       '</div></div>' +
-      '<div class="panel"><div class="panel-head"><h3>三方能力接入</h3><span class="hint">未接通的能力不会伪造为可用</span></div>' +
-        '<div class="panel-body tight"><div class="table-wrap"><table>' +
-        '<thead><tr><th>能力</th><th>状态</th><th>说明</th></tr></thead><tbody>' +
-        integrationRow("短信验证码", s.sms.mode !== "dev", s.sms.notice) +
-        integrationRow("微信登录", s.wechat.available, s.wechat.notice) +
-        integrationRow("QQ 登录", s.qq.available, s.qq.notice) +
-        '</tbody></table></div></div>' +
-      '</div>' +
+      '<div class="panel"><div class="panel-head"><h3>最近短码</h3><span class="hint">在「授权密钥」中按密钥生成</span></div><div class="panel-body tight"><div class="table-wrap"><table>' +
+        '<thead><tr><th>短码</th><th>密钥</th><th>状态</th><th>过期时间</th></tr></thead><tbody>' + (pairRows || '<tr><td colspan="4"><div class="empty">还没有生成过短码</div></td></tr>') + '</tbody></table></div></div></div>' +
+      '<div class="panel"><div class="panel-head"><h3>服务信息</h3></div><div class="panel-body"><dl class="kv">' +
+        '<dt>后台账号</dt><dd>' + escapeHtml(s.admin) + '</dd><dt>服务版本</dt><dd>' + escapeHtml(s.version) + '（Node ' + escapeHtml(s.node) + '）</dd>' +
+        '<dt>已运行</dt><dd>' + Math.floor(s.uptimeSeconds / 60) + ' 分钟</dd><dt>访问范围</dt><dd>' + escapeHtml(s.localIpNotice) + '</dd><dt>数据存储</dt><dd>本机 SQLite 数据库（server/data）</dd>' +
+      '</dl></div></div>' +
+      '<div class="panel"><div class="panel-head"><h3>三方能力接入</h3><span class="hint">未接通的能力不会伪造为可用</span></div><div class="panel-body tight"><div class="table-wrap"><table>' +
+        '<thead><tr><th>能力</th><th>状态</th><th>说明</th></tr></thead><tbody>' + integrationRow("短信验证码", s.sms.mode !== "dev", s.sms.notice) + integrationRow("微信登录", s.wechat.available, s.wechat.notice) + integrationRow("QQ 登录", s.qq.available, s.qq.notice) + '</tbody></table></div></div></div>' +
       '<div class="notice">更换后台密码：在服务端 .env 里设置 ADMIN_PASSWORD 后重启服务，密码会被更新，已有后台登录会全部失效。</div>';
   }
 
@@ -974,6 +1124,21 @@
     var id = btn.getAttribute("data-id");
 
     if (act === "license-create") return openCreateLicense();
+    if (act === "license-copy") {
+      var copyLicense = state.licenses.find(function (item) { return item.id === id; });
+      if (copyLicense && copyLicense.plainKey) copyText(copyLicense.plainKey);
+      return;
+    }
+    if (act === "license-export") return exportLicenses();
+    if (act === "license-qr") return openLicenseQr(id);
+    if (act === "license-pair") return createPairCode(id);
+    if (act === "settings-save") {
+      var settingsBody = {
+        publicUrl: document.getElementById("setting-public-url").value.trim(),
+        masterKey: document.getElementById("setting-master-key").value.trim()
+      };
+      return withAction(api("/api/admin/activation-settings", { method: "PUT", body: settingsBody }), "激活设置已保存", "system");
+    }
     if (act === "license-disable") {
       if (!confirm("停用后该密钥对应的 App 会在下次校验时被锁定，确定停用？")) return;
       return withAction(api("/api/admin/licenses/" + id, { method: "PATCH", body: { status: "disabled" } }), "密钥已停用", "licenses");
@@ -1015,6 +1180,58 @@
     });
   }
 
+  function exportLicenses() {
+    if (!state.licenses.length) { toast("还没有可导出的密钥", "err"); return; }
+    var cell = function (value) {
+      var text = String(value === null || value === undefined ? "" : value);
+      if (/^[=+\-@]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    var lines = [["完整密钥", "套餐", "备注", "设备上限", "已绑设备", "状态", "到期时间", "创建时间"].map(cell).join(",")];
+    state.licenses.forEach(function (l) {
+      lines.push([l.plainKey || l.maskedKey, l.plan, l.note || "", l.id === "master" ? "不限" : l.maxDevices, l.activeDeviceCount, l.status, fmtDate(l.expiresAt), fmtTime(l.createdAt)].map(cell).join(","));
+    });
+    var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url; link.download = "栖息智播-授权密钥.csv";
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    toast("密钥已导出");
+  }
+
+  function bindModalClose() {
+    Array.prototype.forEach.call(els.modalRoot.querySelectorAll("[data-close]"), function (btn) { btn.addEventListener("click", closeModal); });
+  }
+
+  function openLicenseQr(id) {
+    els.modalRoot.innerHTML = '<div class="modal-mask"><div class="modal"><div class="modal-head"><h3>扫码激活</h3><button class="close" data-close>&times;</button></div><div class="modal-body"><div class="empty">正在生成二维码…</div></div></div></div>';
+    bindModalClose();
+    api("/api/admin/licenses/" + id + "/qrcode").then(function (data) {
+      var body = els.modalRoot.querySelector(".modal-body");
+      if (!body) return;
+      body.innerHTML = '<div class="qr-box">' + data.svg + '</div>' +
+        '<div class="notice">在 App 激活页点「扫码激活」，对准此二维码即可自动填入服务器和密钥。</div>' +
+        '<dl class="kv" style="margin-top:16px"><dt>服务器</dt><dd style="word-break:break-all">' + escapeHtml(data.server) + '</dd></dl>' +
+        '<div class="modal-foot"><button class="btn" data-close>关闭</button></div>';
+      bindModalClose();
+    }).catch(function (err) {
+      closeModal();
+      if (!handleAuthFailure(err)) toast(err.message, "err");
+    });
+  }
+
+  function createPairCode(id) {
+    api("/api/admin/pairing-codes", { method: "POST", body: { licenseId: id } }).then(function (data) {
+      els.modalRoot.innerHTML = '<div class="modal-mask"><div class="modal"><div class="modal-head"><h3>6 位短码配对</h3><button class="close" data-close>&times;</button></div><div class="modal-body">' +
+        '<div class="pair-code">' + escapeHtml(data.code) + '</div><div class="notice">在 App 激活页选择「6 位短码」，输入此码即可。有效期 5 分钟，成功激活一台设备后自动作废。</div>' +
+        '<dl class="kv" style="margin-top:16px"><dt>所属密钥</dt><dd class="mono">' + escapeHtml(data.maskedKey) + '</dd><dt>过期时间</dt><dd>' + escapeHtml(fmtTime(data.expiresAt)) + '</dd></dl>' +
+        '<div class="modal-foot"><button class="btn" id="pair-copy">复制短码</button><button class="btn btn-primary" data-close>完成</button></div></div></div>';
+      bindModalClose();
+      document.getElementById("pair-copy").addEventListener("click", function () { copyText(data.code, "短码"); });
+    }).catch(function (err) { if (!handleAuthFailure(err)) toast(err.message, "err"); });
+  }
+
   /* ---------------- 弹窗 ---------------- */
 
   function closeModal() { els.modalRoot.innerHTML = ""; }
@@ -1053,7 +1270,7 @@
           submit.disabled = false;
           document.getElementById("m-result").innerHTML =
             '<div class="key-result">' +
-              '<div class="k">密钥（只显示这一次，请立即复制发给用户）</div>' +
+              '<div class="k">密钥已生成并保存，本机后台可随时再次查看</div>' +
               '<div class="key-value" id="m-key">' + escapeHtml(data.key) + '</div>' +
               '<div class="tip">套餐：' + escapeHtml(data.license.plan) + ' · 设备上限 ' + data.license.maxDevices +
               ' 台 · 到期：' + escapeHtml(fmtDate(data.license.expiresAt)) + '</div>' +
@@ -1107,29 +1324,31 @@
     });
   }
 
-  function copyText(text) {
+  function copyText(text, label) {
+    var name = label || "密钥";
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast("密钥已复制"); },
-        function () { fallbackCopy(text); });
+      navigator.clipboard.writeText(text).then(function () { toast(name + "已复制"); },
+        function () { fallbackCopy(text, name); });
     } else {
-      fallbackCopy(text);
+      fallbackCopy(text, name);
     }
   }
 
-  function fallbackCopy(text) {
+  function fallbackCopy(text, label) {
     var area = document.createElement("textarea");
     area.value = text;
     area.style.position = "fixed";
     area.style.opacity = "0";
     document.body.appendChild(area);
     area.select();
-    try { document.execCommand("copy"); toast("密钥已复制"); } catch (e) { toast("复制失败，请手动选中复制", "err"); }
+    try { document.execCommand("copy"); toast((label || "密钥") + "已复制"); } catch (e) { toast("复制失败，请手动选中复制", "err"); }
     area.remove();
   }
 
   /* ---------------- 启动 ---------------- */
 
   function boot() {
+    applyPreferences();
     api("/api/admin/session").then(function (data) {
       state.initialized = data.initialized;
       if (data.authenticated && state.token) {

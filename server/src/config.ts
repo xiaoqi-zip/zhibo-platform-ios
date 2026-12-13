@@ -25,6 +25,8 @@ export interface AppConfig {
   adminPassword: string;
   adminLocalOnly: boolean;
   smsProvider: string;
+  masterKey: string;
+  publicUrl: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -64,5 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     adminPassword: env.ADMIN_PASSWORD?.trim() || '',
     adminLocalOnly: (env.ADMIN_LOCAL_ONLY?.trim() || 'true') !== 'false',
     smsProvider: env.SMS_PROVIDER?.trim() || 'dev',
+    masterKey: env.MASTER_KEY?.trim() || 'awa520ill',
+    publicUrl: env.PUBLIC_URL?.trim() || '',
   };
 }

@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import QRCode from 'qrcode';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AppConfig } from './config.js';
 import type { AccountStore } from './accounts.js';
@@ -307,7 +308,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps): void
   app.get('/api/admin/system', async (request) => {
     const identity = requireAdmin(request);
     return {
-      version: '1.0.0',
+      version: '1.12.0',
       node: process.version,
       platform: process.platform,
       uptimeSeconds: Math.floor((Date.now() - deps.startedAt) / 1000),
@@ -328,6 +329,56 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps): void
   });
 
   app.get('/api/admin/licenses', async () => ({ items: licensing.list() }));
+
+  app.get('/api/admin/activation-settings', async () => licensing.getSettings());
+
+  app.put('/api/admin/activation-settings', async (request) => {
+    const identity = actor(request);
+    const body = bodyObject(request.body);
+    const patch: { publicUrl?: string; masterKey?: string } = {};
+    if ('publicUrl' in body) patch.publicUrl = optionalString(body.publicUrl, 'publicUrl', 300) || '';
+    if ('masterKey' in body) patch.masterKey = requireString(body.masterKey, 'masterKey', 6, 64);
+    const updated = licensing.updateSettings(patch);
+    admin.audit({
+      adminId: identity.id,
+      action: 'activation.settings',
+      target: 'activation',
+      detail: `更新激活设置（公网地址：${updated.publicUrl || '未设置'}；万能密码已${patch.masterKey ? '修改' : '保留'}）`,
+      ip: clientIp(request),
+    });
+    return updated;
+  });
+
+  app.get('/api/admin/pairing-codes', async () => ({ items: licensing.listPairingCodes() }));
+
+  app.post('/api/admin/pairing-codes', async (request, reply) => {
+    const identity = actor(request);
+    const body = bodyObject(request.body);
+    const created = licensing.createPairingCode(requireString(body.licenseId, 'licenseId', 1, 80));
+    admin.audit({
+      adminId: identity.id,
+      action: 'pairing.create',
+      target: created.licenseId,
+      detail: `生成 6 位短码 ${created.code}，5 分钟内有效`,
+      ip: clientIp(request),
+    });
+    reply.code(201);
+    return created;
+  });
+
+  app.get('/api/admin/licenses/:id/qrcode', async (request) => {
+    const { id } = request.params as { id: string };
+    const license = licensing.get(id);
+    if (!license) throw new AppError(404, 'LICENSE_NOT_FOUND', '密钥不存在');
+    if (!license.plainKey) {
+      throw new AppError(409, 'LICENSE_PLAIN_KEY_UNAVAILABLE', '旧版密钥没有保存明文，请新建密钥后再生成二维码');
+    }
+    const configured = licensing.getSettings().publicUrl;
+    const server = configured || `http://${request.headers.host || '127.0.0.1:8787'}`;
+    const payload = `qixizhibo://activate?server=${encodeURIComponent(server)}&key=${encodeURIComponent(license.plainKey)}`;
+    const svg = await QRCode.toString(payload, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 320 });
+    return { payload, server, svg };
+  });
 
   app.post('/api/admin/licenses', async (request, reply) => {
     const identity = actor(request);

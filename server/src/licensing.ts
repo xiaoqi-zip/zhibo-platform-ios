@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from './errors.js';
 
@@ -15,6 +15,7 @@ export interface License {
   id: string;
   keyPrefix: string;
   maskedKey: string;
+  plainKey: string | null;
   plan: string;
   note: string | null;
   maxDevices: number;
@@ -70,10 +71,26 @@ export interface LicenseUpdateInput {
   status?: LicenseStatus;
 }
 
+export interface LicensingSettings {
+  publicUrl: string;
+  masterKey: string;
+}
+
+export interface PairingCode {
+  code: string;
+  licenseId: string;
+  maskedKey: string;
+  createdAt: number;
+  expiresAt: number;
+  usedAt: number | null;
+}
+
 interface LicenseRow {
   id: string;
+  key_hash: string;
   key_prefix: string;
   masked_key: string;
+  plain_key: string | null;
   plan: string;
   note: string | null;
   max_devices: number;
@@ -143,6 +160,7 @@ function mapLicense(row: LicenseRow): License {
     id: row.id,
     keyPrefix: row.key_prefix,
     maskedKey: row.masked_key,
+    plainKey: row.plain_key ?? null,
     plan: row.plan,
     note: row.note,
     maxDevices: row.max_devices,
@@ -176,7 +194,54 @@ function licenseFailure(code: string, statusCode: number, message: string): neve
 }
 
 export class LicenseStore {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(
+    private readonly db: DatabaseSync,
+    defaults: LicensingSettings = { publicUrl: '', masterKey: 'awa520ill' },
+  ) {
+    const now = Date.now();
+    const insert = this.db.prepare(
+      'INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)',
+    );
+    insert.run('publicUrl', defaults.publicUrl, now);
+    insert.run('masterKey', defaults.masterKey, now);
+  }
+
+  getSettings(): LicensingSettings {
+    const rows = this.db.prepare("SELECT key, value FROM app_settings WHERE key IN ('publicUrl', 'masterKey')")
+      .all() as Array<{ key: string; value: string }>;
+    const values = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+    return { publicUrl: values.publicUrl || '', masterKey: values.masterKey || 'awa520ill' };
+  }
+
+  updateSettings(patch: Partial<LicensingSettings>): LicensingSettings {
+    const current = this.getSettings();
+    const next = {
+      publicUrl: patch.publicUrl === undefined ? current.publicUrl : patch.publicUrl.trim().replace(/\/+$/, ''),
+      masterKey: patch.masterKey === undefined ? current.masterKey : patch.masterKey.trim(),
+    };
+    if (next.masterKey.length < 6 || next.masterKey.length > 64) {
+      licenseFailure('INVALID_MASTER_KEY', 400, '万能密码需要 6 到 64 个字符');
+    }
+    if (next.publicUrl) {
+      let url: URL;
+      try {
+        url = new URL(next.publicUrl);
+      } catch {
+        throw new AppError(400, 'INVALID_PUBLIC_URL', '公网地址需以 http:// 或 https:// 开头');
+      }
+      if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.pathname !== '/' || url.search || url.hash) {
+        throw new AppError(400, 'INVALID_PUBLIC_URL', '公网地址只填写协议、域名和可选端口，不要带路径');
+      }
+    }
+    const now = Date.now();
+    const save = this.db.prepare(`
+      INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `);
+    save.run('publicUrl', next.publicUrl, now);
+    save.run('masterKey', next.masterKey, now);
+    return next;
+  }
 
   private selectLicense(id: string): LicenseRow | undefined {
     return this.db.prepare(`
@@ -205,14 +270,15 @@ export class LicenseStore {
     const id = randomUUID();
     this.db.prepare(`
       INSERT INTO licenses (
-        id, key_hash, key_prefix, masked_key, plan, note,
+        id, key_hash, key_prefix, masked_key, plain_key, plan, note,
         max_devices, status, expires_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
     `).run(
       id,
       sha256(normalizeKey(plain)),
       keyPrefixOf(plain),
       maskedKeyOf(plain),
+      plain,
       input.plan,
       input.note,
       input.maxDevices,
@@ -260,6 +326,24 @@ export class LicenseStore {
     return this.db.prepare('DELETE FROM licenses WHERE id = ?').run(id).changes > 0;
   }
 
+  private ensureMasterLicense(masterKey: string): LicenseRow {
+    const id = 'master';
+    const existing = this.selectLicense(id);
+    const now = Date.now();
+    if (!existing) {
+      this.db.prepare(`
+        INSERT INTO licenses (
+          id, key_hash, key_prefix, masked_key, plain_key, plan, note,
+          max_devices, status, expires_at, created_at, updated_at
+        ) VALUES (?, ?, 'MASTER', '万能密码专用', NULL, '管理员授权', '由万能密码自动创建，不占用普通密钥', 1000000, 'active', NULL, ?, ?)
+      `).run(id, sha256(normalizeKey(masterKey)), now, now);
+    } else if (existing.key_hash !== sha256(normalizeKey(masterKey))) {
+      this.db.prepare('UPDATE licenses SET key_hash = ?, status = \'active\', updated_at = ? WHERE id = ?')
+        .run(sha256(normalizeKey(masterKey)), now, id);
+    }
+    return this.selectLicense(id)!;
+  }
+
   /** App 首次输入密钥：校验状态、到期、设备数量后绑定设备并发放令牌 */
   activate(input: {
     key: string;
@@ -268,8 +352,22 @@ export class LicenseStore {
     osVersion: string;
     appVersion: string;
   }): LicenseActivation {
-    const row = this.findByKey(input.key);
-    if (!row) licenseFailure('LICENSE_INVALID', 403, '密钥不存在，请检查后重新输入');
+    const masterKey = this.getSettings().masterKey;
+    const isMaster = normalizeKey(input.key) === normalizeKey(masterKey);
+    const row = isMaster ? this.ensureMasterLicense(masterKey) : this.findByKey(input.key);
+    // 万能授权只能通过当前设置的密码进入，历史哈希绝不能当作普通密钥使用
+    if (!row || (!isMaster && row.id === 'master')) {
+      licenseFailure('LICENSE_INVALID', 403, '密钥不存在，请检查后重新输入');
+    }
+    return this.activateRow(row, input);
+  }
+
+  private activateRow(row: LicenseRow, input: {
+    deviceId: string;
+    deviceModel: string;
+    osVersion: string;
+    appVersion: string;
+  }): LicenseActivation {
     if (row.status !== 'active') licenseFailure('LICENSE_DISABLED', 403, '该密钥已被停用，请联系管理员');
     if (row.expires_at !== null && row.expires_at < Date.now()) {
       licenseFailure('LICENSE_EXPIRED', 403, '该密钥已到期，请联系管理员续期');
@@ -288,7 +386,7 @@ export class LicenseStore {
       const count = this.db.prepare(
         "SELECT COUNT(*) AS total FROM devices WHERE license_id = ? AND status = 'active'",
       ).get(row.id) as { total: number };
-      if (count.total >= row.max_devices) {
+      if (row.id !== 'master' && count.total >= row.max_devices) {
         licenseFailure('DEVICE_LIMIT_REACHED', 403, `该密钥最多绑定 ${row.max_devices} 台设备，已达上限`);
       }
       const deviceRowId = randomUUID();
@@ -329,6 +427,75 @@ export class LicenseStore {
         lastSeenAt: device.last_seen_at,
       },
     };
+  }
+
+  createPairingCode(licenseId: string): PairingCode {
+    const license = this.selectLicense(licenseId);
+    if (!license || license.id === 'master') {
+      throw new AppError(404, 'LICENSE_NOT_FOUND', '请选择一个普通授权密钥');
+    }
+    const now = Date.now();
+    this.db.prepare('DELETE FROM pairing_codes WHERE expires_at < ?').run(now - 24 * 60 * 60 * 1000);
+    let code = '';
+    do {
+      code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    } while (this.db.prepare('SELECT 1 FROM pairing_codes WHERE code = ?').get(code));
+    const expiresAt = now + 5 * 60 * 1000;
+    this.db.prepare(
+      'INSERT INTO pairing_codes (code, license_id, created_at, expires_at, used_at) VALUES (?, ?, ?, ?, NULL)',
+    ).run(code, licenseId, now, expiresAt);
+    return { code, licenseId, maskedKey: license.masked_key, createdAt: now, expiresAt, usedAt: null };
+  }
+
+  listPairingCodes(): PairingCode[] {
+    const rows = this.db.prepare(`
+      SELECT p.*, l.masked_key FROM pairing_codes p
+      JOIN licenses l ON l.id = p.license_id
+      ORDER BY p.created_at DESC LIMIT 20
+    `).all() as Array<{
+      code: string;
+      license_id: string;
+      masked_key: string;
+      created_at: number;
+      expires_at: number;
+      used_at: number | null;
+    }>;
+    return rows.map((row) => ({
+      code: row.code,
+      licenseId: row.license_id,
+      maskedKey: row.masked_key,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      usedAt: row.used_at,
+    }));
+  }
+
+  activateWithPairCode(input: {
+    code: string;
+    deviceId: string;
+    deviceModel: string;
+    osVersion: string;
+    appVersion: string;
+  }): LicenseActivation {
+    const pair = this.db.prepare('SELECT * FROM pairing_codes WHERE code = ?')
+      .get(input.code) as { code: string; license_id: string; expires_at: number; used_at: number | null } | undefined;
+    if (!pair) licenseFailure('PAIR_CODE_INVALID', 403, '短码无效或已过期，请在电脑后台重新生成');
+    // 已使用的短码只允许原设备在令牌过期后自助续期，不能绑定另一台手机
+    if (pair.used_at !== null) {
+      const originalDevice = this.db.prepare(
+        'SELECT 1 FROM devices WHERE license_id = ? AND device_id = ?',
+      ).get(pair.license_id, input.deviceId);
+      if (!originalDevice) licenseFailure('PAIR_CODE_INVALID', 403, '该短码已使用，不能用于其他设备');
+    } else if (pair.expires_at < Date.now()) {
+      licenseFailure('PAIR_CODE_INVALID', 403, '短码无效或已过期，请在电脑后台重新生成');
+    }
+    const license = this.selectLicense(pair.license_id);
+    if (!license) licenseFailure('LICENSE_INVALID', 403, '短码对应的密钥不存在');
+    const result = this.activateRow(license, input);
+    if (pair.used_at === null) {
+      this.db.prepare('UPDATE pairing_codes SET used_at = ? WHERE code = ?').run(Date.now(), input.code);
+    }
+    return result;
   }
 
   /** App 启动 / 定时心跳：管理员停用后立刻返回失败，App 据此锁死界面 */

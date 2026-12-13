@@ -45,12 +45,22 @@ struct LicenseSplashView: View {
     }
 }
 
-/// 首次激活 / 被锁定时的全屏门禁页
+/// 首次激活 / 被锁定时的全屏门禁页，横屏自动切换为左右布局。
 struct ActivationGateView: View {
+    private enum Method: String, CaseIterable {
+        case key = "完整密钥"
+        case pair = "6 位短码"
+    }
+
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var license: LicenseService
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var method = Method.key
     @State private var key = ""
+    @State private var pairCode = ""
     @State private var server = ""
+    @State private var showScanner = false
+    @State private var isDiscovering = false
     @FocusState private var keyFocused: Bool
 
     private var lockedReason: String? {
@@ -58,33 +68,60 @@ struct ActivationGateView: View {
         return nil
     }
 
+    private var canSubmit: Bool {
+        guard !license.isBusy, !server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return method == .key
+            ? !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            : pairCode.count == 6
+    }
+
     var body: some View {
         ZStack {
             AppTheme.navy.ignoresSafeArea()
             radialGlow
             ScrollView {
-                VStack(spacing: 22) {
-                    header
-                    if let reason = lockedReason {
-                        lockedCard(reason: reason)
+                Group {
+                    if verticalSizeClass == .compact {
+                        HStack(alignment: .top, spacing: 28) {
+                            header.frame(maxWidth: 260)
+                            VStack(spacing: 16) {
+                                gateContent
+                                footer
+                            }
+                        }
                     } else {
-                        activationCard
+                        VStack(spacing: 22) {
+                            header
+                            gateContent.frame(maxWidth: 520)
+                            footer
+                        }
                     }
-                    footer
                 }
                 .padding(.horizontal, 22)
-                .padding(.vertical, 40)
-                .frame(maxWidth: 460)
+                .padding(.vertical, verticalSizeClass == .compact ? 22 : 40)
+                .frame(maxWidth: 960)
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
             if server.isEmpty {
-                server = license.savedServerAddress.isEmpty
-                    ? appState.backendBaseURLString
-                    : license.savedServerAddress
+                server = license.savedServerAddress.isEmpty ? appState.backendBaseURLString : license.savedServerAddress
             }
+        }
+        .fullScreenCover(isPresented: $showScanner) {
+            ActivationScannerSheet(onCode: handleScannedCode, onError: { message in
+                license.errorMessage = message
+            })
+        }
+    }
+
+    @ViewBuilder
+    private var gateContent: some View {
+        if let reason = lockedReason {
+            lockedCard(reason: reason)
+        } else {
+            activationCard
         }
     }
 
@@ -108,13 +145,11 @@ struct ActivationGateView: View {
         VStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [AppTheme.orange, Color(red: 0.98, green: 0.30, blue: 0.22)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+                    .fill(LinearGradient(
+                        colors: [AppTheme.orange, Color(red: 0.98, green: 0.30, blue: 0.22)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ))
                     .frame(width: 68, height: 68)
                     .shadow(color: AppTheme.orange.opacity(0.45), radius: 18, y: 8)
                 Image(systemName: "video.badge.waveform.fill")
@@ -123,32 +158,78 @@ struct ActivationGateView: View {
             }
             Text("栖息智播")
                 .font(.title2.weight(.bold))
-            Text(lockedReason == nil ? "首次使用请输入授权密钥" : "授权已失效")
+            Text(lockedReason == nil ? "扫码、短码或密钥，任选一种激活" : "授权已失效")
                 .font(.footnote)
                 .foregroundStyle(AppTheme.muted)
+                .multilineTextAlignment(.center)
         }
         .padding(.bottom, 4)
     }
 
     private var activationCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            field(title: "授权服务器地址", hint: "填电脑端服务的局域网地址，例如 http://192.168.1.10:8787") {
-                TextField("http://192.168.1.10:8787", text: $server)
+        VStack(alignment: .leading, spacing: 15) {
+            Picker("激活方式", selection: $method) {
+                ForEach(Method.allCases, id: \.self) { item in
+                    Text(item.rawValue).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            field(title: "授权服务器", hint: "同一 Wi-Fi 可自动寻找；不同网络填后台保存的 HTTPS 穿透地址") {
+                TextField("http://电脑IP:8787 或 https://穿透域名", text: $server)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .font(.system(.subheadline, design: .monospaced))
             }
 
-            field(title: "授权密钥", hint: "在电脑管理后台生成，形如 QXZB-XXXX-XXXX-XXXX-XXXX") {
-                TextField("QXZB-XXXX-XXXX-XXXX-XXXX", text: $key)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .keyboardType(.asciiCapable)
-                    .font(.system(.subheadline, design: .monospaced))
-                    .focused($keyFocused)
-                    .submitLabel(.go)
-                    .onSubmit { submit() }
+            Button(action: discoverServer) {
+                HStack(spacing: 8) {
+                    if isDiscovering {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                    }
+                    Text(isDiscovering ? "正在当前 Wi-Fi 网段寻找…" : "自动找电脑")
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.vertical, 9)
+            }
+            .buttonStyle(.bordered)
+            .disabled(isDiscovering || license.isBusy)
+
+            if method == .key {
+                field(title: "授权密钥", hint: "可粘贴完整密钥；管理员万能密码也在此输入") {
+                    TextField("QXZB-XXXX-XXXX-XXXX-XXXX", text: $key)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .keyboardType(.asciiCapable)
+                        .font(.system(.subheadline, design: .monospaced))
+                        .focused($keyFocused)
+                        .submitLabel(.go)
+                        .onSubmit { submit() }
+                }
+
+                Button { showScanner = true } label: {
+                    Label("扫码激活（自动填入地址和密钥）", systemImage: "qrcode.viewfinder")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+                .disabled(license.isBusy)
+            } else {
+                field(title: "6 位配对短码", hint: "电脑后台「授权密钥 → 6位短码」生成，5 分钟内有效") {
+                    TextField("000000", text: $pairCode)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.center)
+                        .font(.system(.title3, design: .monospaced).weight(.semibold))
+                        .onChange(of: pairCode) { _, value in
+                            pairCode = String(value.filter(\.isNumber).prefix(6))
+                        }
+                        .focused($keyFocused)
+                }
             }
 
             if let message = license.errorMessage, !message.isEmpty {
@@ -160,9 +241,7 @@ struct ActivationGateView: View {
 
             Button(action: submit) {
                 HStack(spacing: 8) {
-                    if license.isBusy {
-                        ProgressView().tint(.white)
-                    }
+                    if license.isBusy { ProgressView().tint(.white) }
                     Text(license.isBusy ? "激活中…" : "激活并进入")
                         .fontWeight(.semibold)
                 }
@@ -171,9 +250,9 @@ struct ActivationGateView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(AppTheme.orange)
-            .disabled(license.isBusy || key.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(!canSubmit)
 
-            Text("激活后会把这台手机绑定到该密钥，可在后台看到设备与在线状态。管理员停用密钥或封禁设备后，App 会在下一次校验时自动锁定。")
+            Text("新手机激活后自动放行，电脑后台会弹窗、提示音并显示红点。停用密钥或封禁设备后，App 会在下一次校验时自动锁定。")
                 .font(.caption2)
                 .foregroundStyle(AppTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -216,7 +295,7 @@ struct ActivationGateView: View {
             Button {
                 license.enterKeyAgain()
             } label: {
-                Text("重新输入密钥").frame(maxWidth: .infinity).padding(.vertical, 11)
+                Text("重新激活").frame(maxWidth: .infinity).padding(.vertical, 11)
             }
             .buttonStyle(.bordered)
 
@@ -234,8 +313,8 @@ struct ActivationGateView: View {
 
     private var footer: some View {
         VStack(spacing: 6) {
-            Text("密钥由你电脑上的管理后台生成")
-            Text("手机与电脑需连接同一 Wi-Fi")
+            Text("授权数据只保存在你自己的电脑上")
+            Text("同一 Wi-Fi 或 HTTPS 内网穿透均可使用")
         }
         .font(.caption2)
         .foregroundStyle(AppTheme.muted.opacity(0.8))
@@ -261,16 +340,49 @@ struct ActivationGateView: View {
         }
     }
 
+    private func discoverServer() {
+        guard !isDiscovering else { return }
+        isDiscovering = true
+        license.errorMessage = nil
+        Task {
+            let found = await ServerDiscovery.discover(preferredAddress: server)
+            isDiscovering = false
+            if let found {
+                server = found
+            } else {
+                license.errorMessage = "没有找到授权电脑。请确认电脑服务已启动、手机已允许本地网络访问，或手动填写后台显示的地址。"
+            }
+        }
+    }
+
+    private func handleScannedCode(_ value: String) {
+        guard let components = URLComponents(string: value),
+              components.scheme?.lowercased() == "qixizhibo",
+              components.host == "activate",
+              let items = components.queryItems,
+              let scannedServer = items.first(where: { $0.name == "server" })?.value,
+              let scannedKey = items.first(where: { $0.name == "key" })?.value,
+              !scannedServer.isEmpty, !scannedKey.isEmpty else {
+            license.errorMessage = "这不是栖息智播的授权二维码，请扫描电脑后台生成的二维码"
+            return
+        }
+        server = scannedServer
+        key = scannedKey
+        method = .key
+        submit()
+    }
+
     private func submit() {
-        guard !license.isBusy else { return }
+        guard canSubmit else { return }
         let address = server
         Task {
-            await license.activate(key: key, serverAddress: address)
+            if method == .key {
+                await license.activate(key: key, serverAddress: address)
+            } else {
+                await license.pair(code: pairCode, serverAddress: address)
+            }
             if license.phase == .active {
-                let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-                if appState.backendBaseURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    appState.backendBaseURLString = trimmed
-                }
+                appState.backendBaseURLString = address.trimmingCharacters(in: .whitespacesAndNewlines)
                 appState.startBackendEvents()
             }
         }

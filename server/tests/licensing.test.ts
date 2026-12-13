@@ -181,6 +181,82 @@ describe('授权系统', () => {
     expect(reactivate.statusCode).toBe(403);
     expect(reactivate.json().error.code).toBe('DEVICE_BLOCKED');
   });
+
+  it('新密钥明文可反复查看，二维码使用后台保存的公网地址', async () => {
+    const { app, adminToken } = await setup();
+    const created = await createLicense(app, adminToken, { plan: '扫码版', maxDevices: 2 });
+    const list = await app.inject({ method: 'GET', url: '/api/admin/licenses', headers: adminHeaders(adminToken) });
+    expect(list.json().items[0].plainKey).toBe(created.key);
+
+    const saved = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/activation-settings',
+      headers: adminHeaders(adminToken),
+      payload: { publicUrl: 'https://license.example.com' },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().publicUrl).toBe('https://license.example.com');
+
+    const qr = await app.inject({
+      method: 'GET',
+      url: `/api/admin/licenses/${created.license.id}/qrcode`,
+      headers: adminHeaders(adminToken),
+    });
+    expect(qr.statusCode).toBe(200);
+    expect(qr.json().svg).toContain('<svg');
+    expect(qr.json().server).toBe('https://license.example.com');
+    expect(decodeURIComponent(qr.json().payload)).toContain(created.key);
+  });
+
+  it('万能密码只由服务端保存，修改后旧密码不能再激活新设备', async () => {
+    const { app, adminToken } = await setup();
+    expect((await activate(app, 'awa520ill', 'master-device-1')).statusCode).toBe(200);
+    expect((await activate(app, 'AWA520ILL', 'master-device-2')).statusCode).toBe(200);
+
+    const changed = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/activation-settings',
+      headers: adminHeaders(adminToken),
+      payload: { masterKey: 'new-master-520' },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect((await activate(app, 'awa520ill', 'master-device-3')).statusCode).toBe(403);
+    expect((await activate(app, 'new-master-520', 'master-device-3')).statusCode).toBe(200);
+
+    const devices = await app.inject({ method: 'GET', url: '/api/admin/devices', headers: adminHeaders(adminToken) });
+    expect(devices.json().items).toHaveLength(3);
+  });
+
+  it('6 位短码只能绑定一台新设备，原设备可重复续期', async () => {
+    const { app, adminToken } = await setup();
+    const created = await createLicense(app, adminToken, { maxDevices: 1 });
+    const pair = await app.inject({
+      method: 'POST',
+      url: '/api/admin/pairing-codes',
+      headers: adminHeaders(adminToken),
+      payload: { licenseId: created.license.id },
+    });
+    expect(pair.statusCode).toBe(201);
+    const code = pair.json().code as string;
+    expect(code).toMatch(/^\d{6}$/);
+
+    const first = await app.inject({
+      method: 'POST', url: '/api/license/pair',
+      payload: { code, deviceId: 'pair-device-1', deviceModel: 'iPhone', osVersion: 'iOS 17', appVersion: '1.12' },
+    });
+    expect(first.statusCode).toBe(200);
+    const sameDevice = await app.inject({
+      method: 'POST', url: '/api/license/pair',
+      payload: { code, deviceId: 'pair-device-1', deviceModel: 'iPhone', osVersion: 'iOS 17', appVersion: '1.12' },
+    });
+    expect(sameDevice.statusCode).toBe(200);
+    const another = await app.inject({
+      method: 'POST', url: '/api/license/pair',
+      payload: { code, deviceId: 'pair-device-2', deviceModel: 'iPhone', osVersion: 'iOS 17', appVersion: '1.12' },
+    });
+    expect(another.statusCode).toBe(403);
+    expect(another.json().error.code).toBe('PAIR_CODE_INVALID');
+  });
 });
 
 describe('账号体系', () => {

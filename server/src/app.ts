@@ -64,7 +64,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const comments = new CommentRepository(db);
   const replies = new ReplyRepository(db);
   const settings = new SettingsRepository(db);
-  const licensing = new LicenseStore(db);
+  const licensing = new LicenseStore(db, { masterKey: config.masterKey, publicUrl: config.publicUrl });
   const accounts = new AccountStore(db, config.smsProvider);
   const admin = new AdminStore(db);
   const webSocketEvents = new WebSocketEventPublisher();
@@ -143,7 +143,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '服务器内部错误' } });
   });
 
-  app.get('/health', async () => ({ status: 'ok', timestamp: Date.now() }));
+  app.get('/health', async () => ({ status: 'ok', service: 'qixi-zhibo', timestamp: Date.now() }));
 
   app.get('/api/products', async () => products.list());
   app.post('/api/products', async (request, reply) => {

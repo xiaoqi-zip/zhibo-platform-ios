@@ -30,14 +30,14 @@ targets:
       path: Resources/Info.plist
       properties:
         CFBundleDisplayName: 栖息智播
-        CFBundleShortVersionString: "1.11"
-        CFBundleVersion: "12"
+        CFBundleShortVersionString: "1.12"
+        CFBundleVersion: "13"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSCameraUsageDescription: 用于正常直播的相机画面采集与推流。
+        NSCameraUsageDescription: 用于直播画面采集，以及在激活页扫描电脑后台显示的授权二维码。
         NSMicrophoneUsageDescription: 用于正常直播的麦克风音频采集与推流。
         NSPhotoLibraryUsageDescription: 用于选择您授权的视频作为无人直播素材。
         NSPhotoLibraryAddUsageDescription: 用于将您主动停止的本地直播录制保存到系统相册。

@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AppError } from './errors.js';
 import type { AccountStore } from './accounts.js';
-import type { LicenseStore } from './licensing.js';
+import type { LicenseActivation, LicenseStore } from './licensing.js';
 
 function bodyObject(body: unknown): Record<string, unknown> {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -55,6 +55,20 @@ export interface MobileAuthDeps {
   accounts: AccountStore;
 }
 
+function activationPayload(result: LicenseActivation) {
+  return {
+    token: result.token,
+    tokenExpiresAt: result.tokenExpiresAt,
+    license: {
+      maskedKey: result.license.maskedKey,
+      plan: result.license.plan,
+      expiresAt: result.license.expiresAt,
+      maxDevices: result.license.maxDevices,
+    },
+    device: result.device,
+  };
+}
+
 /**
  * App 端公开接口：不需要 API_TOKEN（普通用户拿不到服务端密钥），
  * 但除激活外均需携带激活令牌 / 账号令牌。
@@ -71,17 +85,21 @@ export function registerMobileAuthRoutes(app: FastifyInstance, deps: MobileAuthD
       osVersion: optionalText(body.osVersion, 'osVersion', 50) || '未知系统',
       appVersion: optionalText(body.appVersion, 'appVersion', 30) || '未知版本',
     });
-    return {
-      token: result.token,
-      tokenExpiresAt: result.tokenExpiresAt,
-      license: {
-        maskedKey: result.license.maskedKey,
-        plan: result.license.plan,
-        expiresAt: result.license.expiresAt,
-        maxDevices: result.license.maxDevices,
-      },
-      device: result.device,
-    };
+    return activationPayload(result);
+  });
+
+  app.post('/api/license/pair', async (request) => {
+    const body = bodyObject(request.body);
+    const code = requireText(body.code, 'code', 6, 6);
+    if (!/^\d{6}$/.test(code)) throw new AppError(400, 'INVALID_PAIR_CODE', '配对码必须是 6 位数字');
+    const result = licensing.activateWithPairCode({
+      code,
+      deviceId: requireText(body.deviceId, 'deviceId', 4, 200),
+      deviceModel: optionalText(body.deviceModel, 'deviceModel', 100) || '未知机型',
+      osVersion: optionalText(body.osVersion, 'osVersion', 50) || '未知系统',
+      appVersion: optionalText(body.appVersion, 'appVersion', 30) || '未知版本',
+    });
+    return activationPayload(result);
   });
 
   app.post('/api/license/heartbeat', async (request) => {

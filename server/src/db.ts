@@ -89,12 +89,13 @@ export function createDatabase(path: string): SqliteDatabase {
     CREATE INDEX IF NOT EXISTS idx_replies_created
       ON reply_logs(status, created_at);
 
-    -- 授权密钥：密钥仅存哈希，明文只在生成时展示一次
+    -- 授权密钥：本机后台可随时查看明文，哈希用于激活校验
     CREATE TABLE IF NOT EXISTS licenses (
       id TEXT PRIMARY KEY,
       key_hash TEXT NOT NULL UNIQUE,
       key_prefix TEXT NOT NULL,
       masked_key TEXT NOT NULL,
+      plain_key TEXT,
       plan TEXT NOT NULL,
       note TEXT,
       max_devices INTEGER NOT NULL,
@@ -196,6 +197,22 @@ export function createDatabase(path: string): SqliteDatabase {
       created_at INTEGER NOT NULL
     );
 
+    -- 后台可修改的激活配置（公网地址、万能密码）
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    -- 6 位短码：5 分钟内可把指定密钥发放给一台新设备
+    CREATE TABLE IF NOT EXISTS pairing_codes (
+      code TEXT PRIMARY KEY,
+      license_id TEXT NOT NULL REFERENCES licenses(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER
+    );
+
     CREATE INDEX IF NOT EXISTS idx_devices_license
       ON devices(license_id, status);
     CREATE INDEX IF NOT EXISTS idx_devices_last_seen
@@ -204,6 +221,14 @@ export function createDatabase(path: string): SqliteDatabase {
       ON login_logs(created_at);
     CREATE INDEX IF NOT EXISTS idx_audit_created
       ON admin_audit_logs(created_at);
+    CREATE INDEX IF NOT EXISTS idx_pairing_expires
+      ON pairing_codes(expires_at, used_at);
   `);
+
+  // 兼容 v1.11 已存在的数据库；旧密钥只有哈希，无法逆向恢复明文
+  const licenseColumns = db.prepare('PRAGMA table_info(licenses)').all() as Array<{ name: string }>;
+  if (!licenseColumns.some((column) => column.name === 'plain_key')) {
+    db.exec('ALTER TABLE licenses ADD COLUMN plain_key TEXT');
+  }
   return db;
 }

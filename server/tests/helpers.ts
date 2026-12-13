@@ -32,6 +32,8 @@ export function createTestConfig(overrides: Partial<AppConfig> = {}): AppConfig 
     adminPassword: '',
     adminLocalOnly: true,
     smsProvider: 'dev',
+    masterKey: 'awa520ill',
+    publicUrl: '',
     ...overrides,
   };
 }

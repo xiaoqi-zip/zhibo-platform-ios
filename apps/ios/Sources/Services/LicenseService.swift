@@ -126,36 +126,58 @@ final class LicenseService: ObservableObject {
         await verifyStored()
     }
 
-    /// 用户在激活页提交
+    /// 用户在激活页提交完整密钥或管理员万能密码
     func activate(key: String, serverAddress: String) async {
-        let normalizedKey = key
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-        let address = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedKey = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !normalizedKey.isEmpty else {
             errorMessage = "请输入授权密钥"
             return
         }
+        await performActivation(
+            address: serverAddress,
+            path: "/api/license/activate",
+            credential: normalizedKey,
+            fields: ["key": normalizedKey]
+        )
+    }
+
+    /// 6 位短码只用于换取本机授权凭证；原设备以后可用它自动续期
+    func pair(code: String, serverAddress: String) async {
+        let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalizedCode.count == 6, normalizedCode.allSatisfy(\.isNumber) else {
+            errorMessage = "请输入 6 位数字短码"
+            return
+        }
+        await performActivation(
+            address: serverAddress,
+            path: "/api/license/pair",
+            credential: "PAIR:\(normalizedCode)",
+            fields: ["code": normalizedCode]
+        )
+    }
+
+    private func performActivation(
+        address rawAddress: String,
+        path: String,
+        credential: String,
+        fields: [String: Any]
+    ) async {
+        let address = rawAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.isEmpty else {
-            errorMessage = "请输入授权服务器地址，例如 http://192.168.1.10:8787"
+            errorMessage = "请填写服务器地址，或点「自动找电脑」"
             return
         }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
         do {
-            let response: ActivateResponse = try await send(
-                address: address,
-                path: "/api/license/activate",
-                body: [
-                    "key": normalizedKey,
-                    "deviceId": deviceId,
-                    "deviceModel": deviceModel,
-                    "osVersion": UIDevice.current.systemVersion,
-                    "appVersion": appVersion
-                ]
-            )
-            try persist(key: normalizedKey, token: response.token, license: response.license, address: address)
+            var body = fields
+            body["deviceId"] = deviceId
+            body["deviceModel"] = deviceModel
+            body["osVersion"] = UIDevice.current.systemVersion
+            body["appVersion"] = appVersion
+            let response: ActivateResponse = try await send(address: address, path: path, body: body)
+            try persist(key: credential, token: response.token, license: response.license, address: address)
             phase = .active
             isOffline = false
             startHeartbeat()
@@ -237,23 +259,29 @@ final class LicenseService: ObservableObject {
             return
         }
         do {
-            let response: ActivateResponse = try await send(
-                address: address,
-                path: "/api/license/activate",
-                body: [
-                    "key": key,
-                    "deviceId": deviceId,
-                    "deviceModel": deviceModel,
-                    "osVersion": UIDevice.current.systemVersion,
-                    "appVersion": appVersion
-                ]
-            )
+            let isPairCredential = key.hasPrefix("PAIR:")
+            let path = isPairCredential ? "/api/license/pair" : "/api/license/activate"
+            var body: [String: Any] = [
+                "deviceId": deviceId,
+                "deviceModel": deviceModel,
+                "osVersion": UIDevice.current.systemVersion,
+                "appVersion": appVersion
+            ]
+            if isPairCredential {
+                body["code"] = String(key.dropFirst(5))
+            } else {
+                body["key"] = key
+            }
+            let response: ActivateResponse = try await send(address: address, path: path, body: body)
             try persist(key: key, token: response.token, license: response.license, address: address)
             phase = .active
             isOffline = false
             startHeartbeat()
         } catch let error as LicenseError {
-            if error.code == "DEVICE_BLOCKED" || error.code == "LICENSE_DISABLED" || error.code == "LICENSE_EXPIRED" {
+            if error.code == "PAIR_CODE_INVALID" {
+                stopHeartbeat()
+                phase = .activation
+            } else if error.code == "DEVICE_BLOCKED" || error.code == "LICENSE_DISABLED" || error.code == "LICENSE_EXPIRED" || error.code == "LICENSE_INVALID" {
                 stopHeartbeat()
                 phase = .locked(error.errorDescription ?? "授权已失效")
             } else {
@@ -272,7 +300,7 @@ final class LicenseService: ObservableObject {
             return
         }
         stopHeartbeat()
-        phase = .locked("无法连接授权服务器：\(reason)。请确认电脑端服务已启动，并与手机处于同一 Wi-Fi。")
+        phase = .locked("无法连接授权服务器：\(reason)。请确认电脑服务已启动；跨网络使用时检查 HTTPS 穿透地址。")
     }
 
     private func startHeartbeat() {
