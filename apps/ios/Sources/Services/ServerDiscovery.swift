@@ -51,18 +51,22 @@ enum ServerDiscovery {
     }
 
     private static func candidateAddresses(preferredAddress: String) -> [String] {
-        var prefixes = localIPv4Prefixes()
-        if let host = URLComponents(string: preferredAddress)?.host, NetworkPolicy.isLocalHost(host) {
-            let parts = host.split(separator: ".")
+        // 只扫真实局域网网段：排除回环（127.x，在手机上指向手机自己）和链路本地（169.254.x）
+        var prefixes = localIPv4Prefixes().filter { !$0.hasPrefix("127.") && !$0.hasPrefix("169.254.") }
+        let preferredHost = URLComponents(string: preferredAddress)?.host ?? ""
+        if NetworkPolicy.isLocalHost(preferredHost), !isLoopback(preferredHost) {
+            let parts = preferredHost.split(separator: ".")
             if parts.count == 4 { prefixes.insert(parts.prefix(3).joined(separator: ".")) }
         }
-        let localAddress = URLComponents(string: preferredAddress)?.host
         return prefixes.sorted().flatMap { prefix in
             (1...254).compactMap { host in
-                let address = "\(prefix).\(host)"
-                return address == localAddress ? nil : "http://\(address):8787"
+                "http://\(prefix).\(host):8787"
             }
         }
+    }
+
+    static func isLoopback(_ host: String) -> Bool {
+        host == "localhost" || host.hasPrefix("127.")
     }
 
     private static func localIPv4Prefixes() -> Set<String> {

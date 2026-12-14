@@ -105,8 +105,17 @@ struct ActivationGateView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
+            guard server.isEmpty else { return }
+            let saved = license.savedServerAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !saved.isEmpty {
+                server = saved
+            } else if let host = URLComponents(string: appState.backendBaseURLString)?.host,
+                      !ServerDiscovery.isLoopback(host) {
+                server = appState.backendBaseURLString
+            }
             if server.isEmpty {
-                server = license.savedServerAddress.isEmpty ? appState.backendBaseURLString : license.savedServerAddress
+                // 进入激活页先自动找一次，省去手输 IP
+                discoverServer()
             }
         }
         .fullScreenCover(isPresented: $showScanner) {
@@ -350,7 +359,7 @@ struct ActivationGateView: View {
             if let found {
                 server = found
             } else {
-                license.errorMessage = "没有找到授权电脑。请确认电脑服务已启动、手机已允许本地网络访问，或手动填写后台显示的地址。"
+                license.errorMessage = "没有找到授权电脑。请确认电脑上的授权服务正在运行、手机和电脑连同一个 Wi-Fi，或手动填写 http://电脑IP:8787。"
             }
         }
     }
@@ -375,6 +384,12 @@ struct ActivationGateView: View {
     private func submit() {
         guard canSubmit else { return }
         let address = server
+        // 127.0.0.1 / localhost 在手机上指手机自己，必然连不上，提前提示
+        if let host = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines))?.host,
+           ServerDiscovery.isLoopback(host) {
+            license.errorMessage = "127.0.0.1 只在本机有效。请填电脑的局域网地址，例如 http://192.168.1.109:8787，或点「自动找电脑」。"
+            return
+        }
         Task {
             if method == .key {
                 await license.activate(key: key, serverAddress: address)
