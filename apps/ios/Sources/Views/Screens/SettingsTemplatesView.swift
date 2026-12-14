@@ -170,7 +170,7 @@ struct SettingsTemplatesView: View {
                 importError = nil
                 appliedMessage = "已导入「\(template.name)」。"
             } else {
-                importError = "文件不是有效的栖息智播设置模板。"
+                importError = "文件不是有效的知栖智播设置模板。"
             }
         } catch {
             importError = "导入失败：\(error.localizedDescription)"

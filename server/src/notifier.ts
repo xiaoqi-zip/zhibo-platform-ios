@@ -19,7 +19,7 @@ export function notifyNewDevice(notice: NewDeviceNotice): void {
   if (process.env.NOTIFY_NEW_DEVICE === 'false') return;
   // 自动化测试里不弹系统通知
   if (process.env.VITEST) return;
-  const title = '栖息智播 · 新手机已激活';
+  const title = '知栖智播 · 新手机已激活';
   const body = `${notice.deviceModel} / ${notice.osVersion} / App ${notice.appVersion}（密钥 ${notice.maskedKey}）`;
   try {
     const child = spawn('powershell.exe', [

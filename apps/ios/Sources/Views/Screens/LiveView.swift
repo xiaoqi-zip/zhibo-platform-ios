@@ -294,7 +294,7 @@ struct LiveView: View {
                 SnapshotService.save(image) { success in
                     screenshotMessage = success
                         ? "截图已保存到系统相册。"
-                        : "写入相册失败，请检查相册权限（设置 → 栖息智播 → 照片）。"
+                        : "写入相册失败，请检查相册权限（设置 → 知栖智播 → 照片）。"
                 }
             } label: {
                 Label("截图保存到相册", systemImage: "camera.viewfinder")

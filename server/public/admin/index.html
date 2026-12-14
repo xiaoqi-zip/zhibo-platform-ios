@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="robots" content="noindex,nofollow" />
-<title>栖息智播 · 授权管理后台</title>
+<title>知栖智播 · 授权管理后台</title>
 <style>
   :root {
     --bg: #070b12;
@@ -404,7 +404,7 @@
 <div id="auth-view" class="auth-wrap hidden">
   <div class="auth-card">
     <div class="brand-mark">栖</div>
-    <h1>栖息智播 · 授权管理后台</h1>
+    <h1>知栖智播 · 授权管理后台</h1>
     <div class="sub" id="auth-sub">请输入后台密码。此页面只允许在这台电脑上访问。</div>
     <form id="auth-form" autocomplete="off">
       <div class="field">
@@ -430,7 +430,7 @@
     <div class="brand">
       <div class="brand-mark small">栖</div>
       <div class="brand-text">
-        <strong>栖息智播</strong>
+        <strong>知栖智播</strong>
         <span>授权管理后台</span>
       </div>
     </div>
@@ -1194,7 +1194,7 @@
     var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     var url = URL.createObjectURL(blob);
     var link = document.createElement("a");
-    link.href = url; link.download = "栖息智播-授权密钥.csv";
+    link.href = url; link.download = "知栖智播-授权密钥.csv";
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     toast("密钥已导出");

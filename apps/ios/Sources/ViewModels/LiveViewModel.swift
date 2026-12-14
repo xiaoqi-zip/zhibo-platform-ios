@@ -44,7 +44,7 @@ final class LiveViewModel: ObservableObject {
     @Published var watermarkEnabled = false {
         didSet { updateVideoAppearance() }
     }
-    @Published var watermarkText = "栖息智播" {
+    @Published var watermarkText = "知栖智播" {
         didSet {
             UserDefaults.standard.set(watermarkText, forKey: Keys.watermark)
             updateVideoAppearance()
@@ -378,7 +378,7 @@ final class LiveViewModel: ObservableObject {
         if cameraAllowed {
             startCameraPreview()
         } else {
-            lastError = "相机权限未授权，无法显示预览。请到「设置 → 栖息智播」打开相机。"
+            lastError = "相机权限未授权，无法显示预览。请到「设置 → 知栖智播」打开相机。"
             statusMessage = "相机权限不足，预览不可用。"
         }
 

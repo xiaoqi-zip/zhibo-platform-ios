@@ -165,7 +165,7 @@ struct ActivationGateView: View {
                     .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(.white)
             }
-            Text("栖息智播")
+            Text("知栖智播")
                 .font(.title2.weight(.bold))
             Text(lockedReason == nil ? "扫码、短码或密钥，任选一种激活" : "授权已失效")
                 .font(.footnote)
@@ -372,7 +372,7 @@ struct ActivationGateView: View {
               let scannedServer = items.first(where: { $0.name == "server" })?.value,
               let scannedKey = items.first(where: { $0.name == "key" })?.value,
               !scannedServer.isEmpty, !scannedKey.isEmpty else {
-            license.errorMessage = "这不是栖息智播的授权二维码，请扫描电脑后台生成的二维码"
+            license.errorMessage = "这不是知栖智播的授权二维码，请扫描电脑后台生成的二维码"
             return
         }
         server = scannedServer

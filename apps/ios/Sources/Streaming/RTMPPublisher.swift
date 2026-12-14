@@ -206,7 +206,7 @@ struct CameraDiagnostics: Equatable {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return """
-        App: 栖息智播 \(version) (\(build))
+        App: 知栖智播 \(version) (\(build))
         权限相机: \(PermissionService.describe(.video))
         权限麦克风: \(PermissionService.describe(.audio))
         相机设备: \(cameraName)

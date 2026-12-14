@@ -18,7 +18,7 @@ struct DashboardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("栖息智播")
+                    Text("知栖智播")
                         .font(.largeTitle.bold())
                     Text("原生 iPhone 直播与互动工作台")
                         .foregroundStyle(AppTheme.muted)

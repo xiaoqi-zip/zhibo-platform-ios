@@ -116,7 +116,7 @@ final class LockState: ObservableObject {
         }
         let ok = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
-                                   localizedReason: "解锁栖息智播") { success, _ in
+                                   localizedReason: "解锁知栖智播") { success, _ in
                 cont.resume(returning: success)
             }
         }

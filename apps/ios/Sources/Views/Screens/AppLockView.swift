@@ -14,7 +14,7 @@ struct LockOverlayView: View {
                 Image(systemName: "lock.shield.fill")
                     .font(.system(size: 44))
                     .foregroundStyle(AppTheme.orange)
-                Text("栖息智播已锁定")
+                Text("知栖智播已锁定")
                     .font(.title3.weight(.semibold))
                 Text("请输入应用口令或使用 Face ID 解锁")
                     .font(.footnote)

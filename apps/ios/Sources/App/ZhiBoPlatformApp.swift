@@ -11,7 +11,7 @@ struct ZhiBoPlatformApp: App {
     init() {
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         AppLogger.shared.installCrashHandler()
-        AppLogger.shared.info("栖息智播启动")
+        AppLogger.shared.info("知栖智播启动")
     }
 
     var body: some Scene {

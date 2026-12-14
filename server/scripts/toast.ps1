@@ -1,5 +1,5 @@
-﻿param(
-  [string]$Title = "栖息智播",
+param(
+  [string]$Title = "知栖智播",
   [string]$Body = "有新手机激活"
 )
 # 用 Windows 原生 Toast 通知，无需安装额外模块

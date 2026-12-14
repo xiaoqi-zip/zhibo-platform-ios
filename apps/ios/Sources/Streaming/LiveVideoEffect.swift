@@ -8,7 +8,7 @@ struct VideoAppearanceConfiguration: Equatable {
     var contrast: Double = 1
     var saturation: Double = 1
     var watermarkEnabled = false
-    var watermarkText = "栖息智播"
+    var watermarkText = "知栖智播"
 }
 
 final class LiveVideoEffect: VideoEffect {
@@ -63,7 +63,7 @@ final class LiveVideoEffect: VideoEffect {
     }
 
     private static func makeWatermarkImage(text: String) -> CIImage? {
-        let content = text.isEmpty ? "栖息智播" : text
+        let content = text.isEmpty ? "知栖智播" : text
         let font = UIFont.boldSystemFont(ofSize: 52)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.white]
         let textSize = (content as NSString).size(withAttributes: attributes)

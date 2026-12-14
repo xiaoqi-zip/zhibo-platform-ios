@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// 在当前 Wi-Fi 的 /24 网段寻找栖息智播授权服务，无需 Bonjour 额外权限。
+/// 在当前 Wi-Fi 的 /24 网段寻找知栖智播授权服务，无需 Bonjour 额外权限。
 enum ServerDiscovery {
     private struct Health: Decodable {
         let status: String

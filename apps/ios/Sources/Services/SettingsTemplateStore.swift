@@ -114,7 +114,7 @@ final class SettingsTemplateStore: ObservableObject {
         guard let data = exportData(template) else { return nil }
         let safeName = template.name.replacingOccurrences(of: "/", with: "-")
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("栖息智播-\(template.kind.title)-\(safeName).json")
+            .appendingPathComponent("知栖智播-\(template.kind.title)-\(safeName).json")
         try? data.write(to: url, options: .atomic)
         return url
     }
