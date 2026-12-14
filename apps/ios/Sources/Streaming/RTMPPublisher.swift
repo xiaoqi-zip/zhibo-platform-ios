@@ -395,14 +395,24 @@ final class RTMPPublisher: NSObject {
     /// 启动前先补预览连接，整个配置过程都在同一条串行队列上，避免与推流管线并发配置会话。
     func ensurePreviewRunning() {
         let mixer = stream.mixer
+        let session = mixer.session
         stream.lockQueue.async { [weak self] in
             self?.repairPreviewLinkLocked()
-            // 某些路径会在没有输入时先调用过 startRunning，混流器会记成“已运行”而实际会话没跑，
-            // 这里纠正一次，否则后续 startRunning 会被直接跳过，画面永远出不来。
-            if mixer.isRunning.value, !mixer.session.isRunning {
-                mixer.stopRunning()
+            // 输入挂载是异步的：若此时还没有输入，启动会失败，而框架仍把标志记为已运行，
+            // 之后不再尝试启动，画面就永远停在一帧。这里直接启动会话本体，确保真正出帧。
+            if !session.inputs.isEmpty, !session.isRunning {
+                session.startRunning()
             }
-            mixer.startRunning()
+            if !mixer.isRunning.value {
+                mixer.startRunning()
+            }
+        }
+        // 输入可能仍在挂载中，稍后在同一串行队列上补启动一次
+        stream.lockQueue.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.repairPreviewLinkLocked()
+            if !session.inputs.isEmpty, !session.isRunning {
+                session.startRunning()
+            }
         }
     }
 
@@ -520,7 +530,13 @@ final class RTMPPublisher: NSObject {
         currentCamera = device
         attachedCameraName = device?.localizedName ?? "未找到可用相机"
         stream.attachCamera(device) { [weak self] error in
-            self?.onFatalError?("相机接入失败：\(error.localizedDescription)")
+            guard let self else { return }
+            if let error {
+                self.onFatalError?("相机接入失败：\(error.localizedDescription)")
+                return
+            }
+            // 必须等输入真正挂载完成后再启动采集会话，否则会话会启动失败且不再自动恢复
+            self.ensurePreviewRunning()
         }
     }
 
