@@ -1,0 +1,177 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          echo "使用 $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          ls -la
+
+      - name: Resolve Swift packages
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project ZhiBoPlatform.xcodeproj \
+            -scheme ZhiBoPlatform \
+            -clonedSourcePackagesDirPath .build/SourcePackages
+
+      # 先尝试 archive；若因签名限制失败，退回普通 build，避免整轮白等。
+      - name: Compile app
+        id: compile
+        continue-on-error: true
+        working-directory: apps/ios
+        run: |
+          set -uo pipefail
+          COMMON=(
+            -project ZhiBoPlatform.xcodeproj
+            -scheme ZhiBoPlatform
+            -configuration Release
+            -destination 'generic/platform=iOS'
+            -clonedSourcePackagesDirPath .build/SourcePackages
+            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY=""
+            PROVISIONING_PROFILE_SPECIFIER=""
+          )
+          rm -f build.log
+          if xcodebuild archive "${COMMON[@]}" -archivePath .build/ZhiBoPlatform.xcarchive 2>&1 | tee -a build.log; then
+            echo "archive 成功"
+            exit 0
+          fi
+          echo "::warning::archive 失败，改用普通 build 重试"
+          xcodebuild build "${COMMON[@]}" -derivedDataPath .build/DerivedData 2>&1 | tee -a build.log
+
+      # 编译失败时把错误写进 buildlog 分支，便于用命令行直接读取，不依赖网页。
+      - name: Report build errors
+        if: steps.compile.outcome == 'failure'
+        working-directory: apps/ios
+        run: |
+          set -uo pipefail
+          ls -lh build.log || true
+          grep -nE "(error:|fatal error:|Undefined symbol|Command .* failed)" build.log | head -n 300 > build-errors.txt || true
+          {
+            echo "run_id: $GITHUB_RUN_ID"
+            echo "sha: $GITHUB_SHA"
+            echo "=== errors ==="
+            cat build-errors.txt
+            echo "=== tail 200 ==="
+            tail -n 200 build.log || true
+          } > report.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git checkout --orphan buildlog
+          git rm -rf --cached . > /dev/null
+          git add -f report.txt
+          git commit -m "build report $GITHUB_RUN_ID" || true
+          git push -f origin buildlog
+
+      - name: Fail job when compile failed
+        if: steps.compile.outcome == 'failure'
+        run: exit 1
+
+      - name: Package unsigned IPA
+        if: steps.compile.outcome == 'success'
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          ARCHIVE_APP=".build/ZhiBoPlatform.xcarchive/Products/Applications/ZhiBoPlatform.app"
+          BUILD_APP=".build/DerivedData/Build/Products/Release-iphoneos/ZhiBoPlatform.app"
+          if [ -d "$ARCHIVE_APP" ]; then
+            APP_PATH="$ARCHIVE_APP"
+          elif [ -d "$BUILD_APP" ]; then
+            APP_PATH="$BUILD_APP"
+          else
+            echo "未找到编译产物，请查看上方编译日志"
+            find .build -name "*.app" -maxdepth 8 || true
+            exit 1
+          fi
+          echo "使用产物 $APP_PATH"
+          rm -rf .build/Payload
+          mkdir -p .build/Payload
+          cp -R "$APP_PATH" .build/Payload/
+          cd .build
+          zip -qry ZhiBoPlatform-unsigned.ipa Payload
+          ls -lh ZhiBoPlatform-unsigned.ipa
+
+      # 用 dSYM 把启动崩溃日志里的偏移翻译成函数名，定位 SIGTRAP 根因。
+      # 只改 CI 配置、不改 Swift 源码，二进制布局不变，偏移依然有效。
+      - name: Symbolicate crash offsets
+        if: steps.compile.outcome == 'success'
+        working-directory: apps/ios
+        run: |
+          set -uo pipefail
+          DWARF=""
+          for d in \
+            ".build/ZhiBoPlatform.xcarchive/dSYMs/ZhiBoPlatform.app.dSYM/Contents/Resources/DWARF/ZhiBoPlatform" \
+            ".build/DerivedData/Build/Products/Release-iphoneos/ZhiBoPlatform.app.dSYM/Contents/Resources/DWARF/ZhiBoPlatform" ; do
+            if [ -f "$d" ]; then DWARF="$d"; break; fi
+          done
+          {
+            echo "run_id: $GITHUB_RUN_ID"
+            echo "sha: $GITHUB_SHA"
+            echo "load: 0x100000000"
+            echo "dwarf: $DWARF"
+            echo "=== atos (offset -> symbol) ==="
+            echo "# 1163408 512588 513008 388968 21044 698172 700036"
+            if [ -n "$DWARF" ]; then
+              xcrun atos -arch arm64 -o "$DWARF" -l 0x100000000 \
+                0x10011C090 0x10007D24C 0x10007D3F0 0x10005EF68 0x100005234 0x1000AA73C 0x1000AAE84
+            else
+              echo "NO_DSYM_FOUND"
+              find .build -name "*.dSYM" -maxdepth 8 || true
+            fi
+          } > symbols.txt
+          cat symbols.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git checkout --orphan buildlog
+          git rm -rf --cached . > /dev/null 2>&1 || true
+          git add -f symbols.txt
+          git commit -m "symbols $GITHUB_RUN_ID" || true
+          git push -f origin buildlog
+
+      - name: Upload dSYM
+        if: steps.compile.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZhiBoPlatform-dSYM
+          path: apps/ios/.build/ZhiBoPlatform.xcarchive/dSYMs
+          retention-days: 14
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZhiBoPlatform-unsigned-ipa
+          path: apps/ios/.build/ZhiBoPlatform-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

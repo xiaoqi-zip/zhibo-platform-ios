@@ -1,0 +1,13 @@
+run_id: 49214433281
+sha: 59e099ecafeb7219f2c50df07d7e8288848ad6ff
+load: 0x100000000
+dwarf: .build/ZhiBoPlatform.xcarchive/dSYMs/ZhiBoPlatform.app.dSYM/Contents/Resources/DWARF/ZhiBoPlatform
+=== atos (offset -> symbol) ===
+# 1163408 512588 513008 388968 21044 698172 700036
+closure #1 in SettingsTemplatesView.body.getter (in ZhiBoPlatform) (SettingsTemplatesView.swift:80)
+LicenseService.reactivate(address:) (in ZhiBoPlatform) (/<compiler-generated>:0)
+LicenseService.reactivate(address:) (in ZhiBoPlatform) (/<compiler-generated>:0)
+ComputerClient.request(_:method:path:body:) (in ZhiBoPlatform) (ComputerClient.swift:0)
+<deduplicated_symbol> (in ZhiBoPlatform) + 0
+closure #1 in LiveViewModel.startSegmentLoop() (in ZhiBoPlatform) (LiveViewModel.swift:550)
+closure #1 in LiveViewModel.startDurationTimerIfNeeded() (in ZhiBoPlatform) (LiveViewModel.swift:628)
