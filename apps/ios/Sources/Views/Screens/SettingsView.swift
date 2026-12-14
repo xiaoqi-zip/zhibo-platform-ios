@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject private var prefs: AppPrefs
     @EnvironmentObject private var lock: LockState
     @EnvironmentObject private var templates: SettingsTemplateStore
+    @EnvironmentObject private var theme: ThemeStore
     @State private var cacheSize = "计算中…"
     @State private var clearing = false
 
@@ -36,6 +37,26 @@ struct SettingsView: View {
                 Text("后端服务")
             } footer: {
                 Text("请求超时为 15 秒。HTTPS 可用于远程服务；明文 HTTP 仅允许 localhost、.local 和局域网地址，ATS 仅开启 NSAllowsLocalNetworking。")
+            }
+
+            Section {
+                Picker("界面风格", selection: Binding(
+                    get: { theme.current },
+                    set: { theme.select($0) }
+                )) {
+                    ForEach(AppThemeID.allCases) { item in
+                        Text(item.title).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Toggle("横向紧凑布局", isOn: Binding(
+                    get: { theme.preferWideLayout },
+                    set: { theme.setWideLayout($0) }
+                ))
+            } header: {
+                Text("外观")
+            } footer: {
+                Text("切换风格会立即改变所有页面的色调；横屏时页面自动重新排版，配合「横向紧凑布局」可在 iPad 或横屏手机上显示更多内容。")
             }
 
             Section("自动化") {

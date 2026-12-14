@@ -193,10 +193,21 @@ function licenseFailure(code: string, statusCode: number, message: string): neve
   throw new AppError(statusCode, code, message);
 }
 
+export interface LicenseHooks {
+  /** 新设备首次绑定成功时回调，用于电脑端提醒 */
+  onNewDevice?: (info: {
+    deviceModel: string;
+    osVersion: string;
+    appVersion: string;
+    maskedKey: string;
+  }) => void;
+}
+
 export class LicenseStore {
   constructor(
     private readonly db: DatabaseSync,
     defaults: LicensingSettings = { publicUrl: '', masterKey: 'awa520ill' },
+    private readonly hooks: LicenseHooks = {},
   ) {
     const now = Date.now();
     const insert = this.db.prepare(
@@ -397,6 +408,16 @@ export class LicenseStore {
         ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
       `).run(deviceRowId, row.id, input.deviceId, input.deviceModel, input.osVersion, input.appVersion, now, now);
       device = this.db.prepare('SELECT * FROM devices WHERE id = ?').get(deviceRowId) as unknown as DeviceRow;
+      try {
+        this.hooks.onNewDevice?.({
+          deviceModel: input.deviceModel,
+          osVersion: input.osVersion,
+          appVersion: input.appVersion,
+          maskedKey: row.masked_key,
+        });
+      } catch {
+        // 提醒失败不能影响激活结果
+      }
     } else {
       this.db.prepare(`
         UPDATE devices

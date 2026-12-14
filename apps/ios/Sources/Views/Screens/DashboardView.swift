@@ -4,8 +4,15 @@ struct DashboardView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var live: LiveViewModel
     @EnvironmentObject private var unattended: UnattendedViewModel
+    @EnvironmentObject private var theme: ThemeStore
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
+    /// 开启横向紧凑布局或处在宽屏时，状态卡改为四列
+    private var columns: [GridItem] {
+        let wide = theme.preferWideLayout && horizontalSizeClass == .regular
+        let count = wide ? 4 : 2
+        return Array(repeating: GridItem(.flexible()), count: count)
+    }
 
     var body: some View {
         ScrollView {

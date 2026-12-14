@@ -25,6 +25,7 @@ import { AutomationService } from './automation.js';
 import { AccountStore } from './accounts.js';
 import { AdminStore, registerAdminRoutes } from './admin.js';
 import { LicenseStore } from './licensing.js';
+import { notifyNewDevice } from './notifier.js';
 import { registerMobileAuthRoutes } from './mobile-auth.js';
 import { PLATFORMS } from './types.js';
 import {
@@ -64,7 +65,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const comments = new CommentRepository(db);
   const replies = new ReplyRepository(db);
   const settings = new SettingsRepository(db);
-  const licensing = new LicenseStore(db, { masterKey: config.masterKey, publicUrl: config.publicUrl });
+  const licensing = new LicenseStore(db, { masterKey: config.masterKey, publicUrl: config.publicUrl }, {
+    onNewDevice: notifyNewDevice,
+  });
   const accounts = new AccountStore(db, config.smsProvider);
   const admin = new AdminStore(db);
   const webSocketEvents = new WebSocketEventPublisher();

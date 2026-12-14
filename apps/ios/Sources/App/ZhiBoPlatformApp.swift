@@ -6,6 +6,7 @@ import UIKit
 struct ZhiBoPlatformApp: App {
     @StateObject private var appState = AppState()
     @StateObject private var license = LicenseService()
+    @StateObject private var theme = ThemeStore.shared
 
     init() {
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
@@ -21,9 +22,10 @@ struct ZhiBoPlatformApp: App {
                 .environmentObject(AppPrefs.shared)
                 .environmentObject(LockState.shared)
                 .environmentObject(SettingsTemplateStore.shared)
+                .environmentObject(theme)
                 .withLiveEnvironment(appState)
-                .preferredColorScheme(.dark)
-                .tint(AppTheme.orange)
+                .preferredColorScheme(theme.current.palette.isLight ? .light : .dark)
+                .tint(theme.current.palette.orange)
         }
     }
 }
