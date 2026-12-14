@@ -529,14 +529,10 @@ final class RTMPPublisher: NSObject {
             ).devices.first
         currentCamera = device
         attachedCameraName = device?.localizedName ?? "未找到可用相机"
-        stream.attachCamera(device) { [weak self] error in
-            guard let self else { return }
-            if let error {
-                self.onFatalError?("相机接入失败：\(error.localizedDescription)")
-                return
-            }
-            // 必须等输入真正挂载完成后再启动采集会话，否则会话会启动失败且不再自动恢复
-            self.ensurePreviewRunning()
+        stream.attachCamera(device) { [weak self] _ in
+            // 该回调参数是非可选 Error，无法据此区分成功与失败，
+            // 因此只用于“挂载结束后把采集会话真正拉起来”，失败原因看预览诊断卡片。
+            self?.ensurePreviewRunning()
         }
     }
 
