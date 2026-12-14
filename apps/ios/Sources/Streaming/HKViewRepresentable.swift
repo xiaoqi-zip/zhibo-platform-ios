@@ -9,7 +9,6 @@ import UIKit
 struct HKViewRepresentable: UIViewRepresentable {
     let stream: RTMPStream
     var orientation: AVCaptureVideoOrientation = .portrait
-    var mirrored: Bool = false
     var onTap: ((CGPoint) -> Void)?
 
     final class Coordinator: NSObject {
@@ -32,7 +31,7 @@ struct HKViewRepresentable: UIViewRepresentable {
         let view = MTHKView(frame: .zero)
         view.backgroundColor = .black
         view.videoGravity = .resizeAspect
-        view.isMirrored = mirrored
+        // 不设置 isMirrored：它内部会写 AVCaptureConnection，新 iOS 上可能抛异常闪退
         view.videoOrientation = orientation
         view.attachStream(stream)
         context.coordinator.attachedStream = stream
@@ -49,7 +48,6 @@ struct HKViewRepresentable: UIViewRepresentable {
         }
         view.videoGravity = .resizeAspect
         view.videoOrientation = orientation
-        view.isMirrored = mirrored
         context.coordinator.onTap = onTap
     }
 

@@ -321,6 +321,8 @@ final class RTMPPublisher: NSObject {
 
     private var target: RTMPTarget?
     private var encoding = StreamEncodingConfiguration()
+    /// 镜像状态只用于界面显示，实际镜像由预览层完成
+    private(set) var mirrored = false
     private var isManuallyStopped = true
     private var retryAttempt = 0
     var reconnectPolicy = ReconnectPolicy()
@@ -505,8 +507,8 @@ final class RTMPPublisher: NSObject {
     }
 
     func attachCamera(position: AVCaptureDevice.Position, mirrored: Bool) {
-        stream.videoCapture(for: 0)?.isVideoMirrored = mirrored
-        // 优先广角，失败时按常见机型能力逐级回退，避免个别机型返回 nil 导致预览全黑。
+        // 不在这里写采集连接镜像：新 iOS 禁止在 automaticallyAdjustsVideoMirroring 为真时改镜像，
+        // 会抛 NSInvalidArgumentException 直接闪退。镜像只由预览层安全地处理。
         let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
             ?? AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: position)
             ?? AVCaptureDevice.default(.builtInTripleCamera, for: .video, position: position)
@@ -541,7 +543,8 @@ final class RTMPPublisher: NSObject {
     }
 
     func setMirrored(_ mirrored: Bool) {
-        stream.videoCapture(for: 0)?.isVideoMirrored = mirrored
+        // 同上：镜像只在预览层生效，避免触碰 AVCaptureConnection 的镜像属性导致闪退。
+        self.mirrored = mirrored
     }
 
     func updateVideoAppearance(_ appearance: VideoAppearanceConfiguration) {

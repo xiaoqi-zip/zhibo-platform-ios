@@ -101,6 +101,7 @@ struct LiveView: View {
             CameraPreviewRepresentable(
                 publisher: live.publisher,
                 orientation: live.orientation,
+                mirrored: live.mirrored,
                 onTap: { point in
                     live.focus(at: point)
                 },

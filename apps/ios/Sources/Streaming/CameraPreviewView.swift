@@ -80,7 +80,12 @@ struct CameraPreviewRepresentable: UIViewRepresentable {
             if connection.isVideoOrientationSupported {
                 connection.videoOrientation = orientation
             }
+            // 新系统禁止在 automaticallyAdjustsVideoMirroring 为真时设置镜像，
+            // 直接设置会抛 NSInvalidArgumentException 导致闪退，必须先关掉自动调整。
             if connection.isVideoMirroringSupported {
+                if connection.automaticallyAdjustsVideoMirroring {
+                    connection.automaticallyAdjustsVideoMirroring = false
+                }
                 connection.isVideoMirrored = mirrored
             }
         }
