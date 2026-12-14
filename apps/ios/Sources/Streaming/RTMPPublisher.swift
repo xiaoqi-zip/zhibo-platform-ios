@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreMedia
+import Dispatch
 import Foundation
 import HaishinKit
 import Photos
@@ -386,6 +387,36 @@ final class RTMPPublisher: NSObject {
         stream.mixer.session
     }
 
+    /// 采集会话守护定时器：部分系统路径会在启动几秒后把会话停掉，这里负责重新拉起。
+    private var previewWatchdog: DispatchSourceTimer?
+
+    /// 启动会话守护，每秒检查一次，会话停了就重新启动。
+    private func startPreviewWatchdog() {
+        stream.lockQueue.async { [weak self] in
+            guard let self else { return }
+            self.previewWatchdog?.cancel()
+            let timer = DispatchSource.makeTimerSource(queue: self.stream.lockQueue)
+            timer.schedule(deadline: .now() + 1, repeating: 1)
+            timer.setEventHandler { [weak self] in
+                guard let self else { return }
+                let session = self.stream.mixer.session
+                guard !session.inputs.isEmpty else { return }
+                if !session.isRunning {
+                    session.startRunning()
+                }
+            }
+            timer.resume()
+            self.previewWatchdog = timer
+        }
+    }
+
+    private func stopPreviewWatchdog() {
+        stream.lockQueue.async { [weak self] in
+            self?.previewWatchdog?.cancel()
+            self?.previewWatchdog = nil
+        }
+    }
+
     /// 当前已挂载的相机名称，用于界面诊断。
     private(set) var attachedCameraName: String?
 
@@ -396,6 +427,7 @@ final class RTMPPublisher: NSObject {
     func ensurePreviewRunning() {
         let mixer = stream.mixer
         let session = mixer.session
+        startPreviewWatchdog()
         stream.lockQueue.async { [weak self] in
             self?.repairPreviewLinkLocked()
             // 输入挂载是异步的：若此时还没有输入，启动会失败，而框架仍把标志记为已运行，
@@ -544,6 +576,7 @@ final class RTMPPublisher: NSObject {
 
     func detachCaptureDevices() {
         if isRecording { stopRecording() }
+        stopPreviewWatchdog()
         stream.torch = false
         stream.attachCamera(nil)
         stream.attachAudio(nil)
